@@ -23,7 +23,7 @@ from .subplots import (
     plot_subplots_highlighted,
 )
 from .animation import plot_animation
-from .rank_layers import plot_rank_layers
+from .rank_layers import plot_rank_layers, plot_rank_layers_multi
 from .noisy import plot_noisy
 from .analysis import (
     plot_ind_vs_dist,
@@ -44,6 +44,7 @@ __all__ = [
     'plot_subplots_highlighted',
     'plot_animation',
     'plot_rank_layers',
+    'plot_rank_layers_multi',
     'plot_noisy',
     'plot_ind_vs_dist',
     'plot_igd_vs_dist',

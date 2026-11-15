@@ -402,7 +402,11 @@ def test_callback_reacts_to_the_rows_and_every_control(pareto_callback):
                       # Pareto Rank Layers' own controls (tests/test_pareto_rank_layers.py)
                       ('paretoRankRun', 'value'), ('paretoRankBasis', 'value'), ('paretoRankGeneration', 'value'),
                       ('paretoRankMax', 'value'), ('paretoRankStaircase', 'value'),
-                      ('paretoRankSource', 'value'), ('paretoRankCombine', 'value')]
+                      ('paretoRankSource', 'value'), ('paretoRankCombine', 'value'),
+                      # Pareto Rank Layers (Multi)'s own controls (tests/test_pareto_rank_layers_multi.py)
+                      ('paretoMultiRuns', 'value'), ('paretoMultiBasis', 'value'), ('paretoMultiSource', 'value'),
+                      ('paretoMultiCombine', 'value'), ('paretoMultiEvals', 'value'), ('paretoMultiMax', 'value'),
+                      ('paretoMultiStaircase', 'value')]
     assert len(decorator.args) == 2 and not decorator.keywords                  # no State
 
 

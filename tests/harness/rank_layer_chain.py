@@ -8,7 +8,7 @@ imports the real dashboard application, and drives
     update_stn_data -> update_rank_layer_controls -> updateParetoPlot
 
 for every data source (the population and both passive archives, at one generation and combined across
-generations) over Dash's HTTP protocol (`/_dash-update-component`, as the browser makes the requests), starting from the
+generations), then the multi-run plot's controls (update_rank_multi_controls) over Dash's HTTP protocol (`/_dash-update-component`, as the browser makes the requests), starting from the
 served layout's values and feeding each response into the next request. It asserts nothing: it prints one
 JSON report, the events (what changed, what each callback returned, what the figure shows) and each run's
 ground truth read independently from MORunView, for the test to check.
@@ -129,12 +129,13 @@ def truth(view):
         entries[None] = intervals.enter_eval
         pools[f"{which}_archive"] = pool_truth(view, [tuple(s.members.tolist()) for s in at], entries)
     if not view.has_population:
-        return {"version": view.version, "n_generations": n, "pools": pools}
+        return {"version": view.version, "n_generations": n, "pools": pools,
+                "gen_last_eval": view.gen_last_eval.tolist()}
     populations = [view.population(g).eval_ids for g in range(n)]
     entries = dict(enumerate(populations))
     entries[None] = np.unique(np.concatenate(populations))
     pools["population"] = pool_truth(view, [collections.Counter(p.tolist()) for p in populations], entries)
-    return {"version": view.version, "n_generations": n, "pools": pools,
+    return {"version": view.version, "n_generations": n, "pools": pools, "gen_last_eval": view.gen_last_eval.tolist(),
             **{key: pools["population"][key] for key in ("starts", "noisy_ranks", "true_ranks")}}
 
 
@@ -203,6 +204,10 @@ CONTROL_KEYS = ("paretoRankRun.value", "paretoRankBasis.value", "paretoRankSourc
                 "paretoRankNavigation.style", "paretoRankStep.value", "paretoRankStep.max", "paretoRankGeneration.value",
                 "paretoRankGeneration.max", "paretoRankGeneration.disabled", "paretoRankStepLabel.children",
                 "paretoRankMax.value", "paretoRankMax.max", "paretoRankMax.disabled")
+MULTI_KEYS = ("paretoMultiRuns.value", "paretoMultiSource.value", "paretoMultiCombine.value", "paretoMultiBasis.value",
+              "paretoMultiStep.value", "paretoMultiStep.max", "paretoMultiEvals.value", "paretoMultiEvals.max",
+              "paretoMultiStatus.children", "paretoMultiMax.value", "paretoMultiMax.max",
+              "paretoMultiNavigation.style")
 
 
 def figure_summary(figure):
@@ -212,8 +217,15 @@ def figure_summary(figure):
                    if (m := RANK_RE.match(t.get("name") or "")))
     marker_order = [int(m.group(1)) for t in figure.get("data", []) if (m := RANK_RE.match(t.get("name") or ""))]
     members = sum(len(t.get("x") or []) for t in figure.get("data", []) if RANK_RE.match(t.get("name") or ""))
+    groups, group_titles = {}, {}
+    for t in figure.get("data", []):
+        if (m := RANK_RE.match(t.get("name") or "")) and t.get("legendgroup", "").startswith("run"):
+            groups.setdefault(t["legendgroup"], []).append(int(m.group(1)))
+        if t.get("legendgrouptitle"):
+            group_titles[t["legendgroup"]] = t["legendgrouptitle"].get("text")
     return {"title": title, "gen": int(gen.group(1)) if gen else None, "ranks": ranks,
-            "marker_order": marker_order, "points": members, "n_traces": len(figure.get("data", []))}
+            "marker_order": marker_order, "points": members, "n_traces": len(figure.get("data", [])),
+            "groups": {g: sorted(r) for g, r in groups.items()}, "group_titles": group_titles}
 
 
 def main():
@@ -234,9 +246,10 @@ def main():
     table2 = [{"PID": KP_PID, "fit_func": "eval_noisy_kp_v1_mo", "algo_type": "MO", "algo_name": series,
                "noise": 1.0, "experiment_name": "rank-layers"} for series in mo_records]
 
-    def event(name, changed=(), select=None, set_values=None, controls=True, plot=True, plot_type="RankLayers"):
+    def event(name, changed=(), select=None, set_values=None, controls=True, plot=True, plot_type="RankLayers",
+              controls_output="paretoRankStepLabel.children"):
         """One user action: set props (as the browser would), run the callbacks it triggers, record them."""
-        record = {"name": name}
+        record = {"name": name, "plot_type": plot_type}
         for key, value in (set_values or {}).items():
             browser.values[key] = value
         browser.values["paretoFrontPlotType.value"] = plot_type
@@ -248,11 +261,12 @@ def main():
             record["stn_status"] = stn["status"]
             changed = ["STN_data.data", *changed]
         if controls:
-            controls = browser.call("paretoRankStepLabel.children", changed)
+            controls = browser.call(controls_output, changed)
             record["controls_status"] = controls["status"]
             record["controls_body"] = controls.get("body")
             record["returned"] = sorted(controls.get("returned", {}))
         record["controls"] = {key: browser.values.get(key) for key in CONTROL_KEYS}
+        record["multi"] = {key: browser.values.get(key) for key in MULTI_KEYS}
         record["run_options"] = browser.values.get("paretoRankRun.options")
         if plot:
             figure = browser.call("plotParetoFront.figure", list(changed) or ["paretoFrontPlotType.value"])
@@ -353,6 +367,36 @@ def main():
     event("src_combine_and_step", ["paretoRankCombine.value", "paretoRankStep.value"],
           set_values={"paretoRankCombine.value": ["on"], "paretoRankStep.value": 2})
     event("src_uncombine", ["paretoRankCombine.value"], set_values={"paretoRankCombine.value": []})
+
+    # Pareto Rank Layers (Multi): its own controls (the single-run ones are left as they are)
+    browser.values["paretoFrontPlotType.value"] = "RankLayersMulti"
+    report["toggle"]["multi"] = browser.call("paretoRankLayerOptions.style", ["paretoFrontPlotType.value"]).get("returned")
+    report["single_before_multi"] = {key: browser.values.get(key) for key in CONTROL_KEYS}
+    multi = {"plot_type": "RankLayersMulti", "controls_output": "paretoMultiStatus.children"}
+    event("multi_select", select=[0, 1, 2, 3], **multi)              # the first available run only
+    # runs of one objective space (the harness's SEMO run is on COCZ, so it is not comparable with them)
+    added = [browser.values["paretoMultiRuns.value"][0], row_of["NSGA2"], row_of["NSGA2-v1"]]
+    report["multi_added"] = added
+    event("multi_add", ["paretoMultiRuns.value"], set_values={"paretoMultiRuns.value": added}, **multi)
+    event("multi_step", ["paretoMultiStep.value"], set_values={"paretoMultiStep.value": 3}, **multi)
+    # an exact budget between two budget positions (kept as typed)
+    truths = report["truth"]
+    steps = sorted({c for series in ("MoUMDA", "NSGA2") for c in
+                    [truths[series]["gen_last_eval"][g] for g in truths[series]["pools"]["population"]["starts"]]
+                    + [truths[series]["gen_last_eval"][0], truths[series]["gen_last_eval"][-1]]})
+    between = next(a + 1 for a, b in zip(steps, steps[1:]) if b - a > 1)
+    report["multi_between"] = between
+    event("multi_exact", ["paretoMultiEvals.value"], set_values={"paretoMultiEvals.value": between}, **multi)
+    event("multi_final", ["paretoMultiLast.n_clicks"], set_values={"paretoMultiLast.n_clicks": 1}, **multi)
+    event("multi_first", ["paretoMultiFirst.n_clicks"], set_values={"paretoMultiFirst.n_clicks": 1}, **multi)
+    event("multi_source", ["paretoMultiSource.value"], set_values={"paretoMultiSource.value": "noisy_archive"}, **multi)
+    event("multi_combine_on", ["paretoMultiCombine.value"], set_values={"paretoMultiCombine.value": ["on"]}, **multi)
+    event("multi_combine_off", ["paretoMultiCombine.value"], set_values={"paretoMultiCombine.value": []}, **multi)
+    event("multi_incompatible", ["paretoMultiRuns.value"],
+          set_values={"paretoMultiRuns.value": added + [row_of["SEMO"]]}, **multi)
+    event("multi_clear", ["paretoMultiRuns.value"], set_values={"paretoMultiRuns.value": []}, **multi)
+    event("multi_back_single", ["paretoFrontPlotType.value"], controls=False)
+    report["single_after_multi"] = {key: browser.values.get(key) for key in CONTROL_KEYS}
 
     print(json.dumps(report, sort_keys=True, default=str))
 

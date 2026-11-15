@@ -793,7 +793,8 @@ def create_pareto_front_section():
                 {'label': 'Movement Correlation', 'value': 'MoveCorr'},
                 {'label': 'Histogram', 'value': 'Hist'},
                 {'label': 'Scatter', 'value': 'Scatter'},
-                {'label': 'Pareto Rank Layers', 'value': 'RankLayers'}
+                {'label': 'Pareto Rank Layers', 'value': 'RankLayers'},
+                {'label': 'Pareto Rank Layers (Multi)', 'value': 'RankLayersMulti'}
             ],
             value='Basic',
             clearable=False,
@@ -801,7 +802,9 @@ def create_pareto_front_section():
         ),
         # Pareto Rank Layers' own controls, shown only for that plot type (toggle_pareto_plot_options)
         create_pareto_rank_layer_options(),
-        # The front plots' controls, hidden only for Pareto Rank Layers
+        # Pareto Rank Layers (Multi)'s own controls, shown only for that plot type
+        create_pareto_rank_multi_options(),
+        # The front plots' controls, hidden for both Pareto Rank Layers types
         html.Div(id='paretoFrontOptions', children=[
             dcc.Dropdown(
                 # the front every plot type except the "Noisy (A vs B)" ones draws or measures
@@ -915,6 +918,69 @@ def create_pareto_rank_layer_options():
         dcc.Slider(id='paretoRankMax', min=0, max=0, step=1, value=0, marks={}),
         dcc.Checklist(
             id='paretoRankStaircase',
+            options=[{'label': ' Join each shown rank by its attainment staircase', 'value': 'on'}],
+            value=[],
+        ),
+    ])
+
+
+def create_pareto_rank_multi_options():
+    """
+    Create the Pareto Rank Layers (Multi) controls: the runs to compare, the data source, combining it across
+    generations and the rank basis (shared by every run), the shared evaluation budget (exact number box and
+    a slider over the runs' budget positions, with First and Final), and the highest rank shown in every run.
+    Their ranges follow the selected runs (update_rank_multi_controls); the budget is hidden while combined.
+
+    Returns:
+        html.Div: The multi-run rank-layer controls, hidden until that plot type is selected.
+    """
+    return html.Div(id='paretoMultiOptions', style={'display': 'none'}, children=[
+        html.Div([
+            html.Label("Runs: "),
+            html.Div(dcc.Dropdown(id='paretoMultiRuns', options=[], value=None, multi=True),
+                     style={'width': '640px'}),
+        ], style=FLEX_WITH_GAP_STYLE),
+        html.Div([
+            html.Label("Data source: "),
+            html.Div(dcc.Dropdown(
+                id='paretoMultiSource',
+                options=[{'label': 'Current population', 'value': 'population'},
+                         {'label': 'Noisy passive archive', 'value': 'noisy_archive'},
+                         {'label': 'Clean passive archive', 'value': 'clean_archive'}],
+                value='population',
+                clearable=False,
+            ), style={'width': '220px'}),
+            dcc.Checklist(
+                id='paretoMultiCombine',
+                options=[{'label': ' Combine across generations', 'value': 'on'}],
+                value=[],
+            ),
+            dcc.RadioItems(
+                id='paretoMultiBasis',
+                options=[{'label': ' Noisy objectives', 'value': 'noisy'},
+                         {'label': ' True objectives', 'value': 'true'}],
+                value='noisy',
+                inline=True,
+                labelStyle={'marginRight': '10px'},
+            ),
+        ], style=FLEX_WITH_GAP_STYLE),
+        # The shared evaluation budget, hidden while the runs are combined across generations
+        html.Div(id='paretoMultiNavigation', children=[
+            html.Div([
+                html.Label("Evaluation budget: "),
+                html.Button("First", id='paretoMultiFirst', n_clicks=0),
+                html.Button("Final", id='paretoMultiLast', n_clicks=0),
+                html.Label(" Evaluations: "),
+                dcc.Input(id='paretoMultiEvals', type='number', min=0, step=1, debounce=True,
+                          style=SMALL_INPUT_STYLE),
+            ], style=FLEX_WITH_GAP_STYLE),
+            dcc.Slider(id='paretoMultiStep', min=0, max=0, step=1, value=0, marks={}, updatemode='mouseup'),
+        ]),
+        html.Div(id='paretoMultiStatus', style={'marginBottom': '6px', 'whiteSpace': 'pre-line'}),
+        html.Label("Highest rank shown (in every run):"),
+        dcc.Slider(id='paretoMultiMax', min=0, max=0, step=1, value=0, marks={}),
+        dcc.Checklist(
+            id='paretoMultiStaircase',
             options=[{'label': ' Join each shown rank by its attainment staircase', 'value': 'on'}],
             value=[],
         ),

@@ -1013,7 +1013,8 @@ def callbacks():
                  "selected_front": selected_front, "FRONT_PLOTS": FRONT_PLOTS, "GRIDLINE_PLOTS": ("Basic",),
                  "get_knapsack_problem_stats": get_knapsack_problem_stats, "rank_layer_selection": rank_layer_selection,
                  "rank_layer_controls": rank_layer_controls, "rank_layer_trigger": rank_layer_trigger,
-                 "ctx": ctx, "no_update": NO_UPDATE, "DEFAULT_RANK_POOL": mo_frames.DEFAULT_RANK_POOL}
+                 "ctx": ctx, "no_update": NO_UPDATE, "DEFAULT_RANK_POOL": mo_frames.DEFAULT_RANK_POOL,
+                 "RANK_LAYERS_MULTI_PLOT": mo_frames.RANK_LAYERS_MULTI_PLOT}
     decorators = _pareto_functions({"updateParetoPlot", "toggle_pareto_plot_options", "update_rank_layer_controls",
                                     "RANK_CONTROL_OUTPUTS", "knapsack_gridlines"}, namespace)
     return namespace, decorators, ctx, df, rows
@@ -1027,12 +1028,15 @@ def _ids(decorator_arg):
 def test_callback_wiring_is_pinned(callbacks):
     namespace, decorators, *_ = callbacks
     plot = decorators["updateParetoPlot"]
-    assert _ids(plot.args[1])[-7:] == [("paretoRankRun", "value"), ("paretoRankBasis", "value"),
+    assert _ids(plot.args[1])[-7:] == [(f"paretoMulti{c}", "value") for c in
+                                       ("Runs", "Basis", "Source", "Combine", "Evals", "Max", "Staircase")]
+    assert _ids(plot.args[1])[-14:-7] == [("paretoRankRun", "value"), ("paretoRankBasis", "value"),
                                        ("paretoRankGeneration", "value"), ("paretoRankMax", "value"),
                                        ("paretoRankStaircase", "value"), ("paretoRankSource", "value"),
                                        ("paretoRankCombine", "value")]
     toggle = decorators["toggle_pareto_plot_options"]
-    assert _ids(toggle.args[0]) == [("paretoFrontOptions", "style"), ("paretoRankLayerOptions", "style")]
+    assert _ids(toggle.args[0]) == [("paretoFrontOptions", "style"), ("paretoRankLayerOptions", "style"),
+                                    ("paretoMultiOptions", "style")]
     assert _ids(toggle.args[1]) == [("paretoFrontPlotType", "value")]
     controls = decorators["update_rank_layer_controls"]
     assert _ids(controls.args[0]) == [(c, p) for c, p, _ in namespace["RANK_CONTROL_OUTPUTS"]]
@@ -1049,9 +1053,11 @@ def test_callback_wiring_is_pinned(callbacks):
 def test_toggle_shows_rank_controls_only_for_rank_layers(callbacks):
     namespace, *_ = callbacks
     toggle = namespace["toggle_pareto_plot_options"]
-    assert toggle("RankLayers") == ({"display": "none"}, {})
+    hidden = {"display": "none"}
+    assert toggle("RankLayers") == (hidden, {}, hidden)
+    assert toggle("RankLayersMulti") == (hidden, hidden, {})
     for plot_type in ("Basic", "Subplots", "paretoAnimation", "NoisyPopulationVsClean", "IndVsDist", "Scatter", None):
-        assert toggle(plot_type) == ({}, {"display": "none"}), plot_type
+        assert toggle(plot_type) == ({}, hidden, hidden), plot_type
 
 
 def test_plot_callback_draws_the_selected_run_and_leaves_other_types_unchanged(callbacks):
@@ -1151,7 +1157,7 @@ def test_chain_every_request_succeeds_and_figure_matches_the_controls(chain):
         assert event.get("controls_status", 200) == 200 and event["plot_status"] == 200, (name, event)
         assert event.get("stn_status", 200) == 200, name
         run, gen = c["paretoRankRun.value"], c["paretoRankGeneration.value"]
-        if name == "basic_plot":
+        if event["plot_type"] != "RankLayers":  # another plot type (the multi-run plot: its own test)
             continue
         source, combined = c["paretoRankSource.value"] or "population", bool(c["paretoRankCombine.value"])
         assert c["paretoRankNavigation.style"] == ({"display": "none"} if combined else {}), name
@@ -1196,10 +1202,13 @@ def test_chain_navigation_follows_each_user_action(chain):
     step = lambda name: e[name]["controls"]["paretoRankStep.value"]
     run = lambda name: e[name]["controls"]["paretoRankRun.value"]
 
+    hidden = {"display": "none"}
     assert chain["toggle"]["default"] == chain["toggle"]["basic"] == \
-        {"paretoFrontOptions.style": {}, "paretoRankLayerOptions.style": {"display": "none"}}
-    assert chain["toggle"]["rank_layers"] == {"paretoFrontOptions.style": {"display": "none"},
-                                              "paretoRankLayerOptions.style": {}}
+        {"paretoFrontOptions.style": {}, "paretoRankLayerOptions.style": hidden, "paretoMultiOptions.style": hidden}
+    assert chain["toggle"]["rank_layers"] == {"paretoFrontOptions.style": hidden, "paretoRankLayerOptions.style": {},
+                                              "paretoMultiOptions.style": hidden}
+    assert chain["toggle"]["multi"] == {"paretoFrontOptions.style": hidden, "paretoRankLayerOptions.style": hidden,
+                                        "paretoMultiOptions.style": {}}
     assert e["initial"]["figure"]["title"] == NO_RUNS_MESSAGE and run("initial") is None
     # selecting rows: the first run (by series name), at its final population, every rank shown
     assert run("select") == rows["MoUMDA"] and (gen("select"), step("select")) == (last, len(first["starts"]) - 1)
@@ -1294,3 +1303,63 @@ def test_chain_data_sources_and_combining_follow_each_user_action(chain):
     assert gen("src_combine_and_step") == nsga["noisy_archive"]["starts"][2]
     assert c("src_combine_and_step", "paretoRankNavigation.style") == hidden
     assert gen("src_uncombine") == gen("src_combine_and_step") and c("src_uncombine", "paretoRankNavigation.style") == {}
+
+
+def test_chain_multi_runs_smoke(chain):
+    """Pareto Rank Layers (Multi) through the real app: the first run only, then three runs of one objective
+    space (one a version-1 record without a population); budget positions from every usable run's change
+    points and endpoints; an exact budget kept as typed; Final, First, the source, combining (budget
+    restored), an incompatible run refused, clearing; and the single-run controls untouched throughout."""
+    e, rows, truth = chain["by_name"], chain["rows"], chain["truth"]
+    for name in (n for n in e if n.startswith("multi_")):
+        assert e[name].get("controls_status", 200) == 200 and e[name]["plot_status"] == 200, (name, e[name])
+    m = lambda name, key: e[name]["multi"][f"paretoMulti{key}"]
+    gle = {series: truth[series]["gen_last_eval"] for series in truth}
+
+    def steps(series, pool="population"):
+        usable = [s for s in series if pool in truth[s]["pools"]]
+        return sorted({c for s in usable for c in [gle[s][g] for g in truth[s]["pools"][pool]["starts"]]
+                       + [gle[s][0], gle[s][-1]]})
+
+    def at_budget(series, budget):  # the latest generation within the budget, independently
+        return max((g for g, c in enumerate(gle[series]) if c <= budget), default=-1)
+
+    first = _series(chain, m("multi_select", "Runs.value")[0])
+    assert m("multi_select", "Runs.value") == [rows[first]] and m("multi_select", "Evals.value") == gle[first][-1]
+    assert e["multi_select"]["figure"]["title"].startswith("Pareto rank layers — 1 run compared (noisy objectives)")
+    selected = [_series(chain, r) for r in chain["multi_added"]]
+    usable = [s for s in selected if "population" in truth[s]["pools"]]
+    assert m("multi_add", "Runs.value") == chain["multi_added"] and len(selected) == 3 and len(usable) == 2
+    assert m("multi_add", "Evals.value") == gle[first][-1]                         # the budget is kept
+    shared = steps(selected)
+    assert m("multi_add", "Step.max") == len(shared) - 1 and m("multi_add", "Evals.max") == max(gle[s][-1] for s in usable)
+    assert m("multi_step", "Evals.value") == shared[3]
+    between = chain["multi_between"]
+    assert m("multi_exact", "Evals.value") == between and "paretoMultiEvals.value" not in e["multi_exact"]["returned"]
+    assert m("multi_exact", "Step.value") == max(i for i, c in enumerate(shared) if c <= between)
+    for name, budget in (("multi_exact", between), ("multi_final", max(gle[s][-1] for s in usable)),
+                         ("multi_first", max(gle[s][0] for s in usable))):
+        assert m(name, "Evals.value") == budget, name
+        titles = e[name]["figure"]["group_titles"]
+        for slot, series in enumerate(selected):
+            if series in usable:
+                g = at_budget(series, budget)
+                assert f"gen {g} ({gle[series][g]:,} evals)" in titles[f"run{slot}"], (name, series, titles)
+            else:
+                assert "population not recorded" in titles[f"run{slot}"], (name, titles)
+    assert "3 runs compared" in e["multi_final"]["figure"]["title"]
+    assert set(e["multi_final"]["figure"]["groups"]) == {f"run{selected.index(s)}" for s in usable}
+    assert "noisy passive archive" in e["multi_source"]["figure"]["title"]
+    assert m("multi_source", "Evals.value") == m("multi_first", "Evals.value")
+    assert m("multi_source", "Step.max") == len(steps(selected, "noisy_archive")) - 1
+    assert set(e["multi_source"]["figure"]["groups"]) == {"run0", "run1", "run2"}  # the v1 run's archive too
+    assert m("multi_combine_on", "Navigation.style") == {"display": "none"}
+    assert "paretoMultiEvals.value" not in e["multi_combine_on"]["returned"]
+    assert "all generations combined" in e["multi_combine_on"]["figure"]["title"]
+    assert m("multi_combine_off", "Navigation.style") == {} and m("multi_combine_off", "Evals.value") == m("multi_source", "Evals.value")
+    refused = e["multi_incompatible"]["figure"]["title"]
+    assert refused.startswith("Selected runs are not comparable: objective directions differ (") and \
+        m("multi_incompatible", "Status.children") == refused
+    assert m("multi_clear", "Runs.value") == [] and e["multi_clear"]["figure"]["title"] == mo_frames.NO_SELECTION_MESSAGE
+    assert chain["single_after_multi"] == chain["single_before_multi"]
+    assert e["multi_back_single"]["figure"]["title"].startswith("Pareto rank layers (")

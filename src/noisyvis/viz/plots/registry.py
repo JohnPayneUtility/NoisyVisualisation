@@ -22,6 +22,7 @@ from .pareto import (
     plot_subplots_highlighted,
     plot_animation,
     plot_rank_layers,
+    plot_rank_layers_multi,
     plot_noisy,
     plot_ind_vs_dist,
     plot_igd_vs_dist,
@@ -62,6 +63,8 @@ PARETO_PLOTS = {
     'Scatter': plot_objective_vs_decision,
     # one population's rank layers (its data is dashboard.mo_frames.rank_layer_data, not front entries)
     'RankLayers': plot_rank_layers,
+    # several runs' rank layers, each ranked on its own (its data is dashboard.mo_frames.rank_multi_selection)
+    'RankLayersMulti': plot_rank_layers_multi,
 }
 
 

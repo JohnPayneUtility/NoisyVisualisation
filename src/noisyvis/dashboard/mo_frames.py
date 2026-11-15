@@ -850,3 +850,272 @@ def rank_layer_selection(df: pd.DataFrame, stn_rows, run=None, basis=None, gen=N
     layers = rank_layer_data(row_view(df, option['value']), gen, basis or DEFAULT_RANK_BASIS, max_rank,
                              pool or DEFAULT_RANK_POOL, bool(combined))
     return layers, option['label']
+
+
+# ------------------------------------------------------------------ Pareto tab (rank layers, several runs)
+
+# The "Pareto Rank Layers (Multi)" plot type: several runs' candidate pools on one pair of objective axes, each
+# ranked on its own, at one shared evaluation budget
+RANK_LAYERS_MULTI_PLOT = 'RankLayersMulti'
+NO_SELECTION_MESSAGE = "Select one or more runs to compare"
+
+# The true objectives f(x) each MO evaluator scores: the wrappers of one base evaluator differ only in which
+# objective is noisy, so runs of one family share an objective space (an evaluator not listed is its own)
+MO_OBJECTIVE_FAMILIES = {
+    **dict.fromkeys(('eval_noisy_kp_v1_mo', 'noisy_mokp_v1', 'noisy_mokp_v2', 'noisy_mokp_both'),
+                    'knapsack value / weight'),
+    **dict.fromkeys(('eval_noisy_kp_v1_mo_violation', 'noisy_mokp_violation_v1', 'noisy_mokp_violation_v2',
+                     'noisy_mokp_violation_both'), 'knapsack value / violation'),
+    **dict.fromkeys(('countingOnesCountingZeros', 'noisyOnes_COCZ', 'noisyCOCZ_COCZ', 'noisyboth_COCZ'), 'COCZ'),
+    **dict.fromkeys(('leadingOnesTrailingZeros', 'noisyLO_LOTZ', 'noisyTZ_LOTZ', 'noisyboth_LOTZ'), 'LOTZ'),
+    **dict.fromkeys(('oneMinMax', 'noisyMax_OneMinMax', 'noisymin_OneMinMax', 'noisyboth_OneMinMax'), 'OneMinMax'),
+}
+
+
+def _row_value(df: pd.DataFrame, row: int, column: str):
+    return df.at[row, column] if column in df.columns else None
+
+
+def rank_multi_runs(df: pd.DataFrame, stn_rows) -> list:
+    """
+    The runs a multi-run rank-layer plot can compare: the rows of rank_layer_runs (same order, values `_row`),
+    each labelled with its algorithm, noise, seed, evaluator, problem and size; a run whose record holds no
+    population says so.
+    """
+    options = []
+    for option in rank_layer_runs(df, stn_rows):
+        row, view = option['value'], row_view(df, option['value'])
+        label = (f"{_row_value(df, row, 'algo_name')} · noise {_row_value(df, row, 'noise')} · "
+                 f"seed {_row_value(df, row, 'seed')} · {_row_value(df, row, 'fit_func')} · "
+                 f"{_row_value(df, row, 'PID')} ({view.sol_length})")
+        options.append({'label': label + ('' if view.has_population else ' (no population recorded)'),
+                        'value': row})
+    return options
+
+
+def rank_runs_compatibility(df: pd.DataFrame, rows, labels: dict) -> str | None:
+    """
+    Why the runs' objective spaces cannot share one pair of axes, or None when they can: every run must have
+    two objectives, and all must agree on problem size, objective directions, objective definition
+    (MO_OBJECTIVE_FAMILIES) and problem instance (PID and problem name). Algorithm, seed, experiment, noise
+    intensity and the noise model within a family may differ.
+    """
+    if not rows:
+        return None
+    for row in rows:
+        if row_view(df, row).n_obj != 2:
+            return f"rank layers draw two objectives ({labels[row]}: {row_view(df, row).n_obj})"
+    checks = (
+        ('problem size differs', lambda row: row_view(df, row).sol_length),
+        ('objective directions differ', lambda row: tuple(row_view(df, row).weights)),
+        ('objective definition differs', lambda row: MO_OBJECTIVE_FAMILIES.get(_row_value(df, row, 'fit_func'),
+                                                                               _row_value(df, row, 'fit_func'))),
+        ('problem instance differs', lambda row: (_row_value(df, row, 'PID'), _row_value(df, row, 'problem_name'))),
+    )
+    for differs, value_of in checks:
+        first_with = OrderedDict()
+        for row in rows:
+            first_with.setdefault(value_of(row), row)
+        if len(first_with) > 1:
+            return f"{differs} (" + "; ".join(f"{labels[row]}: {value}" for value, row in first_with.items()) + ")"
+    return None
+
+
+def gen_at_budget(view: MORunView, budget: int) -> int:
+    """
+    The latest generation whose state holds only evaluations within the budget (evals_through(gen) <= budget,
+    ties resolved to the latest such generation), or -1 when even generation 0 needs more evaluations.
+    """
+    return int(np.searchsorted(view.gen_last_eval, budget, side='right')) - 1
+
+
+def _budget_points(view: MORunView, pool: str) -> np.ndarray:
+    """A run's budget positions for a pool: the evaluation counts at which its membership changes (its steps'
+    starts), its first state and its final count. Built once per view and pool."""
+    def build():
+        counts = {view.evals_through(int(s)) for s in rank_steps(view, pool).starts}
+        counts |= {view.evals_through(0), view.evals_through(view.n_generations - 1)}
+        return _readonly_array(np.asarray(sorted(counts), dtype=np.int64))
+
+    return _SEQUENCES.get(view, ('budget_points', pool), build)
+
+
+def _multi_usable(view: MORunView, pool: str) -> bool:
+    """Whether a run has the data a pool needs (the population needs a recorded one)."""
+    return pool != 'population' or view.has_population
+
+
+def budget_steps(views, pool: str) -> np.ndarray:
+    """The shared budget positions of several runs (the union of _budget_points), sorted."""
+    points = [_budget_points(view, pool) for view in views if _multi_usable(view, pool)]
+    return np.unique(np.concatenate(points)) if points else np.zeros(0, dtype=np.int64)
+
+
+# Triggering inputs of the multi-run controls, by priority (several may change in one request)
+RANK_MULTI_TRIGGERS = (('STN_data', 'runs'), ('paretoMultiRuns', 'runs'), ('paretoMultiLast', 'last'),
+                       ('paretoMultiFirst', 'first'), ('paretoMultiEvals', 'evals'), ('paretoMultiStep', 'step'),
+                       ('paretoMultiSource', 'source'), ('paretoMultiCombine', 'combine'),
+                       ('paretoMultiBasis', 'basis'))
+
+
+def rank_multi_trigger(triggered_prop_ids) -> str | None:
+    """The trigger rank_multi_controls acts on, from the changed props ('<id>.<prop>'), or None."""
+    changed = {prop.split('.')[0] for prop in (triggered_prop_ids or ())}
+    return next((trigger for component, trigger in RANK_MULTI_TRIGGERS if component in changed), None)
+
+
+def _selected_runs(options: list, runs) -> list:
+    """
+    The runs to compare: the first available run before any selection (None); the still-available ones of a
+    selection, in its order; the first available run when none is still available; nothing when the
+    selection was cleared ([]).
+    """
+    values = [option['value'] for option in options]
+    if runs is None:
+        return values[:1]
+    if not runs:
+        return []
+    kept = [run for run in runs if run in values]
+    return kept or values[:1]
+
+
+def _run_state(view: MORunView, pool: str, budget, combined: bool):
+    """(state, generation) of one run at a budget: 'unavailable' (no population recorded), 'combined',
+    'not_started' (no state within the budget), 'final' or 'shown'."""
+    if not _multi_usable(view, pool):
+        return 'unavailable', None
+    if combined:
+        return 'combined', None
+    gen = gen_at_budget(view, budget)
+    if gen < 0:
+        return 'not_started', None
+    return ('final' if gen == view.n_generations - 1 else 'shown'), gen
+
+
+def _run_summary(view: MORunView, state: str, gen, n_ranks: int) -> str:
+    if state == 'unavailable':
+        return f"population not recorded (mo_record version {view.version})"
+    if state == 'not_started':
+        return f"not started (first state at {view.evals_through(0):,} evals)"
+    ranks = _plural(n_ranks, 'rank')
+    if state == 'combined':
+        return f"combined across generations, {ranks}"
+    final = 'final state, ' if state == 'final' else ''
+    return f"{final}gen {gen} ({view.evals_through(gen):,} evals), {ranks}"
+
+
+def rank_multi_controls(df: pd.DataFrame, stn_rows, runs=None, basis=DEFAULT_RANK_BASIS, step=None, evals=None,
+                        trigger=None, prev_max_value=None, prev_max=None, pool=DEFAULT_RANK_POOL,
+                        combined=False) -> dict:
+    """
+    The multi-run rank-layer controls for the selected rows and the current control values:
+        run_options, runs                the runs (rank_multi_runs) and the selection (_selected_runs)
+        step_max, step_marks, step       the shared budget positions (budget_steps) and the one in force
+                                         (the last at or before the budget, else the first)
+        evals, evals_max                 the budget shown (exact: a typed value is kept) and the largest
+                                         final evaluation count of the selected runs
+        nav_disabled, nav_style          no usable run; the navigation hidden when combined
+        status                           the source, basis and budget, then each run's state
+        rank_max, rank_marks, rank_value the largest rank count among the runs, each ranked on its own; the
+                                         value stays "all" if it was, else is clamped
+        rank_disabled                    fewer than two ranks in every run
+    The trigger (rank_multi_trigger) decides the budget: the initial call and Final go to the largest final
+    count; First to the earliest budget at which every run has a state; the slider to its position's count;
+    the box, a run, source, combine or basis change keep the budget (clamped to the largest final count),
+    an invalid one falling back to the slider's count (box) or the largest final count.
+    """
+    if pool not in RANK_POOLS:
+        raise ValueError(f"unknown rank pool {pool!r}; expected one of {RANK_POOLS}")
+    basis = basis if basis in RANK_BASIS_LABELS else DEFAULT_RANK_BASIS
+    options = rank_multi_runs(df, stn_rows)
+    selected = _selected_runs(options, runs)
+    state = {'run_options': options, 'runs': selected, 'step_max': 0, 'step_marks': {}, 'step': 0,
+             'evals': None, 'evals_max': 0, 'nav_disabled': True, 'status': NO_RUNS_MESSAGE,
+             'rank_max': 0, 'rank_marks': {}, 'rank_value': 0, 'rank_disabled': True,
+             'nav_style': NAVIGATION_HIDDEN if combined else {}}
+    if not options:
+        return state
+    if not selected:
+        return {**state, 'status': NO_SELECTION_MESSAGE}
+    labels = {option['value']: option['label'] for option in options}
+    reason = rank_runs_compatibility(df, selected, labels)
+    if reason is not None:
+        return {**state, 'status': f"Selected runs are not comparable: {reason}"}
+    views = [row_view(df, row) for row in selected]
+    usable = [view for view in views if _multi_usable(view, pool)]
+    if not usable:
+        return {**state, 'status': "\n".join(f"{labels[row]}: {_run_summary(view, 'unavailable', None, 0)}"
+                                             for row, view in zip(selected, views))}
+
+    steps = budget_steps(views, pool)
+    final = max(view.evals_through(view.n_generations - 1) for view in usable)
+    first = max(view.evals_through(0) for view in usable)
+    position = _clamp(step, 0, len(steps) - 1, len(steps) - 1)
+    if trigger in (None, 'last'):
+        budget = final
+    elif trigger == 'first':
+        budget = first
+    elif trigger == 'step':
+        budget = int(steps[position])
+    else:  # the box, or a run, source, combine or basis change: the exact budget
+        budget = _clamp(evals, 0, final, int(steps[position]) if trigger == 'evals' else final)
+    position = max(int(np.searchsorted(steps, budget, side='right')) - 1, 0)
+
+    summaries, n_ranks = [], []
+    for row, view in zip(selected, views):
+        run_state, gen = _run_state(view, pool, budget, combined)
+        ranks = 0
+        if run_state not in ('unavailable', 'not_started'):
+            pool_ranks = rank_pool(view, pool, gen, combined).rank(basis)
+            ranks = int(pool_ranks.max()) + 1 if len(pool_ranks) else 0
+        n_ranks.append(ranks)
+        summaries.append(f"{labels[row]}: {_run_summary(view, run_state, gen, ranks)}")
+    rank_max = max(max(n_ranks) - 1, 0)
+    was_all = prev_max_value is None or prev_max is None or prev_max_value >= prev_max
+    rank_value = rank_max if was_all else _clamp(prev_max_value, 0, rank_max, rank_max)
+    scope = 'combined across generations' if combined else f"at most {budget:,} evaluations"
+    status = "\n".join([f"{_plural(len(selected), 'run')} · {RANK_POOL_LABELS[pool]} · "
+                        f"{RANK_BASIS_LABELS[basis]} · {scope}", *summaries])
+    return {**state, 'step_max': len(steps) - 1,
+            'step_marks': _marks(list(steps), lambda i: f"{int(steps[i]):,}", 8),
+            'step': position, 'evals': int(budget), 'evals_max': int(final), 'nav_disabled': False,
+            'status': status, 'rank_max': rank_max, 'rank_marks': _marks(list(range(rank_max + 1)), str, 11),
+            'rank_value': rank_value, 'rank_disabled': rank_max < 1}
+
+
+def rank_multi_selection(df: pd.DataFrame, stn_rows, runs=None, basis=None, evals=None, max_rank=None,
+                         pool=None, combined=False) -> dict:
+    """
+    The Pareto tab's multi-run rank-layer plot data: for each selected run (in selection order, its slot),
+    its label, state (_run_state) at the budget and, unless unavailable or not started, its own
+    rank_layer_data at its latest generation within the budget (or combined across generations), each run
+    ranked on its own and filtered to ranks 0..max_rank. Also the basis, source and budget (the largest final
+    count when none is given), or {'unavailable': message} without runs or with incomparable ones.
+    """
+    pool, basis = pool or DEFAULT_RANK_POOL, basis or DEFAULT_RANK_BASIS
+    options = rank_multi_runs(df, stn_rows)
+    if not options:
+        return {'unavailable': NO_RUNS_MESSAGE}
+    selected = _selected_runs(options, runs)
+    if not selected:
+        return {'unavailable': NO_SELECTION_MESSAGE}
+    labels = {option['value']: option['label'] for option in options}
+    reason = rank_runs_compatibility(df, selected, labels)
+    if reason is not None:
+        return {'unavailable': f"Selected runs are not comparable: {reason}"}
+    views = [row_view(df, row) for row in selected]
+    usable = [view for view in views if _multi_usable(view, pool)]
+    final = max((view.evals_through(view.n_generations - 1) for view in usable), default=0)
+    budget = None if combined else _clamp(evals, 0, final, final)
+    entries = []
+    for slot, (row, view) in enumerate(zip(selected, views)):
+        run_state, gen = _run_state(view, pool, budget, combined)
+        layers = None
+        if run_state not in ('unavailable', 'not_started'):
+            layers = rank_layer_data(view, gen, basis, max_rank, pool, combined)
+        entries.append({'row': row, 'label': labels[row], 'slot': slot, 'state': run_state, 'generation': gen,
+                        'n_evals': None if gen is None else view.evals_through(gen),
+                        'first_evals': view.evals_through(0), 'version': view.version, 'layers': layers})
+    return {'runs': entries, 'basis': basis, 'pool': pool, 'pool_label': RANK_POOL_LABELS[pool],
+            'combined': bool(combined), 'budget': budget, 'max_rank': max_rank,
+            'weights': [float(w) for w in views[0].weights]}
