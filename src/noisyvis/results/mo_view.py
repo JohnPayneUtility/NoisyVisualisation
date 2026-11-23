@@ -28,6 +28,13 @@ Semantics, as recorded:
                             duplicates kept; a change-point history of the ordered list. Noisy and true
                             ranks are computed from it on demand (PopulationSnapshot); version-1 records
                             have no population and answer only the front and archive queries
+    samples, parents        (version 3, resampling algorithms) an event is the fitness estimate the
+                            algorithm assigned (its y, obs_obj); samples.values holds the raw fitness-function
+                            results, the new ones of event e at samples.event_offsets[e]:[e+1] (so
+                            event_offsets[e] counts the fitness evaluations before e), and events.parent the
+                            earlier estimate of the same genotype an estimate extends (-1: independent).
+                            meta.n_fitness_evals counts fitness evaluations; n_evals still counts events.
+                            Earlier records read as one sample per event (its y), parent -1
 
 Member arrays in front snapshots are sorted by member id (observation id or genotype id); population
 snapshots keep the recorded order.
@@ -45,7 +52,11 @@ from noisyvis.common.pareto import nondominated_ranks
 
 MO_RECORD_SCHEMA = "noisyvis.mo_record"
 MO_RECORD_VERSION = 2
-READABLE_VERSIONS = (1, 2)  # version 1: no current_population (read-only, front and archive queries only)
+# Version 3 adds samples, events.parent and meta.n_fitness_evals; written only when they are not derivable
+# from the events (an estimate from several samples, or extending a parent). Version 1: no current_population
+# (read-only, front and archive queries only).
+MO_RECORD_VERSION_SAMPLED = 3
+READABLE_VERSIONS = (1, 2, 3)
 NOT_EXITED = -1
 
 CURRENT_FRONT_METRICS = ("current_noisy_front__noisy", "current_noisy_front__clean", "current_clean_front__clean")
@@ -355,6 +366,21 @@ class MORunView:
         self._population = None if population is None else {k: _readonly(v) for k, v in population.items()}
         self._hv_series = {}  # metric -> HVSeries (immutable), built on first use
 
+        # Samples and estimate parents (version 3); earlier records: each event is its own single sample
+        samples = record.get("samples")
+        if samples is None:
+            self._parent = _readonly(np.full(self.n_evals, -1, dtype=np.int32))
+            self._sample_values = self._obs_obj
+            self._sample_offsets = _readonly(np.arange(self.n_evals + 1, dtype=np.int64))
+            self.n_fitness_evals = self.n_evals
+        else:
+            self._parent = _readonly(events["parent"])
+            self._sample_values = _readonly(samples["values"])
+            self._sample_offsets = _readonly(samples["event_offsets"])
+            self.n_fitness_evals = meta["n_fitness_evals"]
+        # fitness_evals_through of every generation (the evaluation-budget axis; gen_last_eval indexes events)
+        self.fitness_evals_by_generation = _readonly(self._sample_offsets[self.gen_last_eval])
+
     # ------------------------------------------------------------------ generations and events
 
     def evals_through(self, gen: int) -> int:
@@ -364,6 +390,31 @@ class MORunView:
     def evals_in(self, gen: int) -> range:
         gen = self._gen(gen)
         return range(int(self.gen_last_eval[gen - 1]) if gen else 0, int(self.gen_last_eval[gen]))
+
+    def fitness_evals_through(self, gen: int) -> int:
+        """Fitness-function calls completed by the end of generation gen (equal to evals_through(gen) for
+        records with one sample per event; the evaluation budget the algorithm had spent)."""
+        return int(self._sample_offsets[self.gen_last_eval[self._gen(gen)]])
+
+    # ------------------------------------------------------------------ samples and estimate parents
+
+    def new_samples(self, eval_id: int) -> np.ndarray:
+        """The samples newly collected for event eval_id, (k, n_obj), in the order they were taken."""
+        e = self._eval_id(eval_id)
+        return self._sample_values[self._sample_offsets[e]:self._sample_offsets[e + 1]]
+
+    def parent(self, eval_id: int) -> int:
+        """The earlier estimate event of the same genotype that eval_id extends, or -1 when independent."""
+        return int(self._parent[self._eval_id(eval_id)])
+
+    def samples(self, eval_id: int) -> np.ndarray:
+        """Every sample contributing to event eval_id's estimate: its parents' samples, oldest first, then
+        its own new samples (following the recorded parent links)."""
+        chain, e = [], self._eval_id(eval_id)
+        while e >= 0:
+            chain.append(self.new_samples(e))
+            e = int(self._parent[e])
+        return _readonly(np.concatenate(chain[::-1], axis=0))
 
     def generation_of(self, eval_id: int) -> int:
         return int(self._generation[self._eval_id(eval_id)])
@@ -555,6 +606,31 @@ class MORunView:
         lost = np.setdiff1d(archive, front)
         return self._clean_snapshot("lost_clean_solutions", lost, self._gen(gen), self.evals_through(gen), {})
 
+    def current_estimate_archive(self, gen: int) -> FrontSnapshot:
+        """
+        The passive current-estimate archive at the end of generation gen: of every genotype evaluated up to
+        then (as an original x), its latest recorded fitness estimate, and the non-dominated set of those
+        latest estimates (under obs_obj). One member per genotype, as its latest event (eval_ids; obs_ids
+        are those events' observations), sorted by eval_id.
+
+        It is recomputed from the latest estimate of every genotype, so a genotype once dominated returns
+        when the estimates dominating it change. The latest recorded estimate is used even when the algorithm
+        rejected the individual that carried it, so this is not the algorithm's live archive (the population
+        is), nor the historical noisy archive (every estimate ever assigned). Estimates are never pooled
+        here: independent assessments of a genotype simply supersede each other. Records with one sample per
+        event read as each genotype's latest evaluation. No hypervolume is attached (hv is empty).
+        """
+        gen = self._gen(gen)
+        n = int(self.gen_last_eval[gen])
+        _, last_in_reversed = np.unique(self._orig[:n][::-1], return_index=True)
+        latest = np.sort(n - 1 - last_in_reversed)
+        if len(latest):
+            latest = latest[nondominated_ranks(self._obs_obj[latest], self.weights) == 0]
+        geno, x_tilde_ids = self._orig[latest], self._eval[latest]
+        return FrontSnapshot("current_estimate_archive", gen, n, geno, self._values[geno], self._true_obj[geno],
+                             self._first_orig_eval[geno], self._obs_id[latest], latest, x_tilde_ids,
+                             self._values[x_tilde_ids], self._obs_obj[latest], {})
+
     # ------------------------------------------------------------------ hypervolume
 
     def hv(self, metric: str) -> HVSeries:
@@ -724,6 +800,33 @@ def _validate(record):
             row_end = np.repeat(gen_last_eval[gens], np.diff(offsets))
             if np.any(members >= row_end):
                 _fail("current_population.members refers to an evaluation after its generation")
+
+    # samples and estimate parents: exactly in version 3
+    v3_parts = ("samples" in record, "parent" in events, "n_fitness_evals" in meta)
+    if version < 3:
+        if any(v3_parts):
+            _fail(f"a version-{version} record cannot hold samples, events.parent or meta.n_fitness_evals")
+    else:
+        if not all(v3_parts):
+            _fail("a version-3 record needs samples, events.parent and meta.n_fitness_evals")
+        if type(meta["n_fitness_evals"]) is not int:
+            _fail(f"meta.n_fitness_evals must be int, got {type(meta['n_fitness_evals']).__name__}")
+        values = _array(record["samples"], "values", "f", 2, "samples")
+        offsets = _array(record["samples"], "event_offsets", "i", 1, "samples")
+        parent = _array(events, "parent", "i", 1, "events")
+        if offsets.shape != (n + 1,) or offsets[0] != 0 or np.any(np.diff(offsets) < 1):
+            _fail("samples.event_offsets must start at 0 and strictly increase, one row per event plus one")
+        if values.shape != (int(offsets[-1]), m) or int(offsets[-1]) != meta["n_fitness_evals"]:
+            _fail("samples.values must hold n_fitness_evals rows (the last event offset) of n_obj values")
+        if not np.isfinite(values).all():
+            _fail("samples.values must be finite")
+        if parent.shape != (n,) or np.any((parent < -1) | (parent >= np.arange(n))):
+            _fail("events.parent must be -1 or an earlier event, one per event")
+        extends = parent >= 0
+        if np.any(orig[parent[extends]] != orig[extends]):
+            _fail("events.parent must be an estimate of the same genotype")
+        if np.any(((np.diff(offsets) > 1) | extends) & (evaluated != orig)):
+            _fail("an estimate from several samples, or extending a parent, must have x~ == x")
 
     # current fronts
     for which, ids_bound, hv_keys in (("current_noisy_front", o, ("hv_noisy", "hv_clean")),

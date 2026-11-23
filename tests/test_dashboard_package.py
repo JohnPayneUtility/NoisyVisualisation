@@ -138,6 +138,9 @@ DEPENDENCIES_DIGEST = '383ad33b3126f88516f8bc2b03cb3f1147b4b69cb156c517372f44a04
 # (add_mo_fronts and debug_mo_counts changed). row_view's pin is the known, separate pre-existing failure.
 # MO-STN hover (deliberate amendment): stn_view_entries' items carry evals and add_mo_fronts stores first_evals,
 # so process_STN_data's HTTP response and those two free-name hashes are re-captured.
+# Fitness-evaluation budgets (deliberate amendment, SEMO_resampling): stn_view_entries' evals count fitness-function
+# calls (MORunView.fitness_evals_through), equal to the event counts for records with one sample per event; its
+# free-name hash is re-captured. row_view's pin remains the known, separate pre-existing failure.
 # Node-size option (deliberate amendment): update_plot gains Input mo-stn-node-size (Multiobjective STN options'
 # Node size); re-captured: its contract entry, parse_callback_inputs' free-name hash, the dependency/callback-list/
 # layout digests and the layout ids. Its HTTP responses are unchanged (the probe's graphs are not multiobjective).
@@ -1099,7 +1102,7 @@ FREE_NAMES = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitnes
                                                                                                                                      'row_view': {'ast': '1a7234f1b9afe6eb58b9383f9be8b7ddd014355129f514c435c804027ba34f32',
                                                                                                                                                   'kind': 'callable',
                                                                                                                                                   'name': 'row_view'},
-                                                                                                                                     'stn_view_entries': {'ast': 'a4290e5325f11055b155e0ec05f58c3fffddb0bb70232f2de3549a6836444523',
+                                                                                                                                     'stn_view_entries': {'ast': '91a7a61ab74ff4d9806a601a2f6ae535b0ec58472cd924b0069f246d45f5fe6d',
                                                                                                                                                           'kind': 'callable',
                                                                                                                                                           'name': 'stn_view_entries'}},
  '..advanced-misjudgement-algo-dropdown.options...advanced-misjudgement-algo-dropdown.value..': {'pd': {'kind': 'module',
@@ -4016,6 +4019,9 @@ NEW_MODULES = (
     "noisyvis.dashboard.mo_frames", "noisyvis.results.mo_view",
     # Pareto rank layers (deliberate amendment): the Pareto plot registry loads the new rank-layer plot module.
     "noisyvis.viz.plots.pareto.rank_layers",
+    # SEMO_resampling (deliberate amendment): semo.py imports the standalone sampling statistics, which load
+    # with the algorithms package. No third-party package changes.
+    "noisyvis.common.sampling",
 )
 
 # Where an import's module moves. The imported *names* never change (A1).

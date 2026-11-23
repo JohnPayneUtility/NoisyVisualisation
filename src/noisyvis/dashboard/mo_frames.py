@@ -282,7 +282,7 @@ def stn_view_entries(view: MORunView, view_id: str = DEFAULT_STN_VIEW, pov: str 
         items = stn_state_items(
             (gen, stn_front_state(view, primary, gen), None if satellite is None else stn_front_state(view, satellite, gen))
             for gen in stn_candidate_generations(view, primary, satellite))
-        return [{**item, 'evals': view.evals_through(item['gen_idx'])} for item in items]
+        return [{**item, 'evals': view.fitness_evals_through(item['gen_idx'])} for item in items]
 
     return _SEQUENCES.get(view, ('stn', primary, satellite), build)
 
@@ -821,7 +821,7 @@ def rank_layer_data(view: MORunView, gen=None, basis=DEFAULT_RANK_BASIS, max_ran
     layers = {
         'basis': basis, 'pool': pool, 'generation': None if combined else int(gen),
         'n_generations': view.n_generations,
-        'n_evals': view.n_evals if combined else view.evals_through(gen),
+        'n_evals': view.n_fitness_evals if combined else view.fitness_evals_through(gen),
         'step': step, 'n_steps': None if combined else len(steps),
         'step_range': None if combined else [int(steps.starts[step]), int(steps.ends[step])],
         'weights': [float(w) for w in view.weights], 'n_members': len(snapshot), 'n_shown': len(rows),
@@ -923,18 +923,20 @@ def rank_runs_compatibility(df: pd.DataFrame, rows, labels: dict) -> str | None:
 
 def gen_at_budget(view: MORunView, budget: int) -> int:
     """
-    The latest generation whose state holds only evaluations within the budget (evals_through(gen) <= budget,
-    ties resolved to the latest such generation), or -1 when even generation 0 needs more evaluations.
+    The latest generation whose state holds only fitness evaluations within the budget
+    (fitness_evals_through(gen) <= budget, ties resolved to the latest such generation), or -1 when even
+    generation 0 needs more evaluations. The budget counts fitness-function calls, so runs that resample
+    are compared with others at equal evaluation cost, not at equal numbers of fitness estimates.
     """
-    return int(np.searchsorted(view.gen_last_eval, budget, side='right')) - 1
+    return int(np.searchsorted(view.fitness_evals_by_generation, budget, side='right')) - 1
 
 
 def _budget_points(view: MORunView, pool: str) -> np.ndarray:
     """A run's budget positions for a pool: the evaluation counts at which its membership changes (its steps'
     starts), its first state and its final count. Built once per view and pool."""
     def build():
-        counts = {view.evals_through(int(s)) for s in rank_steps(view, pool).starts}
-        counts |= {view.evals_through(0), view.evals_through(view.n_generations - 1)}
+        counts = {view.fitness_evals_through(int(s)) for s in rank_steps(view, pool).starts}
+        counts |= {view.fitness_evals_through(0), view.fitness_evals_through(view.n_generations - 1)}
         return _readonly_array(np.asarray(sorted(counts), dtype=np.int64))
 
     return _SEQUENCES.get(view, ('budget_points', pool), build)
@@ -996,12 +998,12 @@ def _run_summary(view: MORunView, state: str, gen, n_ranks: int) -> str:
     if state == 'unavailable':
         return f"population not recorded (mo_record version {view.version})"
     if state == 'not_started':
-        return f"not started (first state at {view.evals_through(0):,} evals)"
+        return f"not started (first state at {view.fitness_evals_through(0):,} evals)"
     ranks = _plural(n_ranks, 'rank')
     if state == 'combined':
         return f"combined across generations, {ranks}"
     final = 'final state, ' if state == 'final' else ''
-    return f"{final}gen {gen} ({view.evals_through(gen):,} evals), {ranks}"
+    return f"{final}gen {gen} ({view.fitness_evals_through(gen):,} evals), {ranks}"
 
 
 def rank_multi_controls(df: pd.DataFrame, stn_rows, runs=None, basis=DEFAULT_RANK_BASIS, step=None, evals=None,
@@ -1048,8 +1050,8 @@ def rank_multi_controls(df: pd.DataFrame, stn_rows, runs=None, basis=DEFAULT_RAN
                                              for row, view in zip(selected, views))}
 
     steps = budget_steps(views, pool)
-    final = max(view.evals_through(view.n_generations - 1) for view in usable)
-    first = max(view.evals_through(0) for view in usable)
+    final = max(view.fitness_evals_through(view.n_generations - 1) for view in usable)
+    first = max(view.fitness_evals_through(0) for view in usable)
     position = _clamp(step, 0, len(steps) - 1, len(steps) - 1)
     if trigger in (None, 'last'):
         budget = final
@@ -1105,7 +1107,7 @@ def rank_multi_selection(df: pd.DataFrame, stn_rows, runs=None, basis=None, eval
         return {'unavailable': f"Selected runs are not comparable: {reason}"}
     views = [row_view(df, row) for row in selected]
     usable = [view for view in views if _multi_usable(view, pool)]
-    final = max((view.evals_through(view.n_generations - 1) for view in usable), default=0)
+    final = max((view.fitness_evals_through(view.n_generations - 1) for view in usable), default=0)
     budget = None if combined else _clamp(evals, 0, final, final)
     entries = []
     for slot, (row, view) in enumerate(zip(selected, views)):
@@ -1114,8 +1116,8 @@ def rank_multi_selection(df: pd.DataFrame, stn_rows, runs=None, basis=None, eval
         if run_state not in ('unavailable', 'not_started'):
             layers = rank_layer_data(view, gen, basis, max_rank, pool, combined)
         entries.append({'row': row, 'label': labels[row], 'slot': slot, 'state': run_state, 'generation': gen,
-                        'n_evals': None if gen is None else view.evals_through(gen),
-                        'first_evals': view.evals_through(0), 'version': view.version, 'layers': layers})
+                        'n_evals': None if gen is None else view.fitness_evals_through(gen),
+                        'first_evals': view.fitness_evals_through(0), 'version': view.version, 'layers': layers})
     return {'runs': entries, 'basis': basis, 'pool': pool, 'pool_label': RANK_POOL_LABELS[pool],
             'combined': bool(combined), 'budget': budget, 'max_rank': max_rank,
             'weights': [float(w) for w in views[0].weights]}

@@ -69,6 +69,16 @@ generation g is the archive after the first gen_last_eval[g] events. HVs are rec
 membership change: noisy_archive__noisy (y of the members), noisy_archive__clean (f(x) of the same
 members) and clean_archive__clean. The replay is cached by event count; generation views always read
 the current gen_last_eval.
+
+Sampled estimates (resampling algorithms, mo_record version 3). An algorithm that assigns a fitness
+estimate computed from several fitness-function calls captures each call with `capture_sample()` (the same
+scoped call and exactly-once checks as `evaluate()`, staged rather than committed), computes the estimate
+itself, and commits it with `commit_estimate()` as ONE event whose y is the estimate it assigned. An event
+is therefore the fitness value an individual carried, and every downstream structure (provenance, current
+population, fronts, passive archives, HVs) reads events exactly as before; the samples never become events.
+Each committed estimate keeps its samples and a parent (the earlier estimate event of the same genotype it
+extends, -1 when independent). finalise() writes the samples and parents (version 3) only when they are not
+derivable from the events, so algorithms that evaluate once per fitness value keep version-2 records.
 """
 
 from bisect import bisect_right
@@ -139,6 +149,12 @@ class MOEvaluationLogger:
         # log_mo_eval calls of the evaluation in progress; None when no evaluation is open
         self._open = None
 
+        # sampled estimates: samples captured (capture_sample) and not yet committed, as (x, x~, f(x), y);
+        # and, for each event committed through commit_estimate, (its samples' y, its parent eval_id or -1).
+        # Events committed by evaluate() are absent: each is its own single sample, parent -1.
+        self._staged = []
+        self._sampled = {}
+
         # generation boundaries: gen_last_eval[g] is the exclusive end offset of generation g's events
         self.gen_last_eval = []
 
@@ -183,6 +199,16 @@ class MOEvaluationLogger:
         Returns (y exactly as fn returned it, eval_id). If fn raises, nothing is committed and the
         exception propagates; the previous active logger is restored in every case.
         """
+        observed, x, x_tilde, true_objectives, logged = self._capture(fn, individual, kwargs)
+        return observed, self._commit(x, x_tilde, true_objectives, logged)
+
+    def _capture(self, fn, individual, kwargs):
+        """
+        The scoped fitness-function call shared by evaluate() and capture_sample(): call fn(individual,
+        **kwargs) with this logger active and check the exactly-once contract. Returns (y exactly as fn
+        returned it, x, x~, f(x), y as logged). Records nothing; raises before returning if fn raises or
+        the contract is broken, restoring the previous active logger in every case.
+        """
         active = get_active_logger()
         if self._open is not None or getattr(active, "_open", None) is not None:
             raise EvaluationLogError("nested MO evaluation: an evaluation is already in progress")
@@ -208,7 +234,73 @@ class MOEvaluationLogger:
             raise EvaluationLogError(
                 f"the evaluator logged y={logged!r} but returned {observed!r}"
             )
-        return observed, self._commit(x, x_tilde, true_objectives, logged)
+        return observed, x, x_tilde, true_objectives, logged
+
+    def capture_sample(self, fn, individual, kwargs):
+        """
+        One genuine fitness-function call whose result is a sample of a fitness estimate the algorithm will
+        assign, not an estimate itself: the same scoped call and checks as evaluate(), but the sample is only
+        staged (no event is committed). Returns y exactly as fn returned it. The staged samples become part
+        of the record only through commit_estimate().
+        """
+        observed, x, x_tilde, true_objectives, logged = self._capture(fn, individual, kwargs)
+        self._staged.append((x, x_tilde, true_objectives, logged))
+        return observed
+
+    def commit_estimate(self, individual, estimate, parent: int = -1) -> int:
+        """
+        Commit the fitness estimate the algorithm computed for `individual` from the samples staged since the
+        last commit, as one event whose observed y is `estimate`, and clear the staged samples. The log does
+        not compute or check the estimate's value: it records what the algorithm assigned. `parent` is the
+        earlier estimate event of the same genotype whose samples this estimate also uses (accumulative
+        sampling), or -1 for an independent estimate. Returns the eval_id; the caller tags the individual
+        with it and then assigns fitness.values = estimate.
+
+        Requires at least one staged sample, all of the individual's genotype with one deterministic f(x)
+        (and the genotype's recorded f(x), if it was generated before). A lone independent sample keeps its
+        x~ (as evaluate() would record it); an estimate from several samples, or extending a parent, needs
+        x~ == x for every sample (prior-noise samples are not aggregated). Everything is validated before
+        anything is recorded.
+        """
+        staged = self._staged
+        if self._open is not None:
+            raise EvaluationLogError("an estimate cannot be committed while an evaluation is in progress")
+        if not staged:
+            raise EvaluationLogError("commit_estimate needs at least one sample captured since the last commit")
+        x = tuple(individual)
+        if any(sample[0] != x for sample in staged):
+            raise EvaluationLogError("the staged samples are not all of the individual's genotype")
+        true_objectives = staged[0][2]
+        if any(sample[2] != true_objectives for sample in staged):
+            raise EvaluationLogError(
+                f"f(x) is not deterministic across the staged samples: {[s[2] for s in staged]!r}")
+        known = self._geno_index.get(x)
+        if known is not None and known in self._orig_eval_by_geno \
+                and self.true_objectives_of(known) != true_objectives:
+            raise EvaluationLogError(
+                f"f(x) is not deterministic: genotype {known} has true objectives "
+                f"{self.true_objectives_of(known)!r} and {true_objectives!r}"
+            )
+        if type(parent) is not int or not -1 <= parent < len(self):
+            raise EvaluationLogError(f"parent must be -1 or an earlier eval_id, got {parent!r}")
+        if parent >= 0 and self.genotypes[self.orig_geno[parent]] != x:
+            raise EvaluationLogError(f"parent {parent} is an estimate of a different genotype")
+        if len(staged) == 1 and parent == -1:
+            x_tilde = staged[0][1]
+        elif all(sample[1] == x for sample in staged) and (
+                parent == -1 or self.eval_geno[parent] == self.orig_geno[parent]):
+            x_tilde = x
+        else:
+            raise EvaluationLogError("samples under prior noise (x~ != x) cannot be aggregated into one estimate")
+        estimate = tuple(estimate)
+        if len(estimate) != len(self.weights):
+            raise EvaluationLogError(f"the estimate has {len(estimate)} objectives, expected {len(self.weights)}")
+
+        # everything validated: record (nothing above changes the log)
+        eval_id = self._commit(x, x_tilde, true_objectives, estimate)
+        self._sampled[eval_id] = (tuple(sample[3] for sample in staged), parent)
+        self._staged = []
+        return eval_id
 
     def log_mo_eval(self, evaluated, true_objectives, observed):
         """
@@ -332,6 +424,9 @@ class MOEvaluationLogger:
             )
         if self._open is not None:
             raise EvaluationLogError("a generation cannot be observed while an evaluation is in progress")
+        if self._staged:
+            raise EvaluationLogError(
+                f"{len(self._staged)} captured samples were never committed as a fitness estimate")
 
         eval_ids = [self.resolve(ind) for ind in population]
 
@@ -535,10 +630,13 @@ class MOEvaluationLogger:
         generation boundary (after run(), every event belongs to an observed generation).
         """
         import numpy as np
-        from noisyvis.results.mo_view import MO_RECORD_SCHEMA, MO_RECORD_VERSION
+        from noisyvis.results.mo_view import MO_RECORD_SCHEMA, MO_RECORD_VERSION, MO_RECORD_VERSION_SAMPLED
 
         if self._open is not None:
             raise EvaluationLogError("cannot finalise while an evaluation is in progress")
+        if self._staged:
+            raise EvaluationLogError(
+                f"cannot finalise: {len(self._staged)} captured samples were never committed as a fitness estimate")
         if not self.gen_last_eval or self.gen_last_eval[-1] != len(self):
             raise EvaluationLogError(
                 "finalise at a generation boundary: every event must belong to an observed generation "
@@ -594,9 +692,33 @@ class MOEvaluationLogger:
         clean_offsets, clean_members = csr(self.clean_front_members)
         population_offsets, population_members = csr(self.population_members)
         hv = archives["hv"]
+
+        # Version 3 only when the samples are not derivable from the events: some estimate was built from
+        # more than one sample, extends a parent, or differs from its sample. Otherwise (every algorithm that
+        # evaluates once per estimate) the record is exactly the version-2 record.
+        sample_rows = [self._sampled.get(e, ((self.observed[e],), -1)) for e in range(n)]
+        sampled = any(len(samples) != 1 or parent != -1 or samples[0] != self.observed[e]
+                      for e, (samples, parent) in enumerate(sample_rows))
+        events = {
+            "orig_geno": orig_geno,
+            "eval_geno": eval_geno if prior_noise else None,
+            "obs_obj": np.asarray(self.observed, dtype=np.float64).reshape(n, n_obj),
+            "obs_id": np.asarray(self.obs_id, dtype=np.int32),
+        }
+        extra, meta_extra = {}, {}
+        if sampled:
+            events["parent"] = np.array([parent for _, parent in sample_rows], dtype=np.int32)
+            sample_offsets = np.zeros(n + 1, dtype=np.int64)
+            sample_offsets[1:] = np.cumsum([len(samples) for samples, _ in sample_rows])
+            extra["samples"] = {
+                "values": np.array([s for samples, _ in sample_rows for s in samples],
+                                   dtype=np.float64).reshape(int(sample_offsets[-1]), n_obj),
+                "event_offsets": sample_offsets,
+            }
+            meta_extra["n_fitness_evals"] = int(sample_offsets[-1])
         return {
             "schema": MO_RECORD_SCHEMA,
-            "version": MO_RECORD_VERSION,
+            "version": MO_RECORD_VERSION_SAMPLED if sampled else MO_RECORD_VERSION,
             "meta": {
                 "opt_weights": tuple(float(w) for w in self.weights),
                 "ref_point": None if self.ref_point is None else tuple(float(r) for r in self.ref_point),
@@ -608,14 +730,10 @@ class MOEvaluationLogger:
                 "n_genotypes": len(self.genotypes),
                 "n_observations": len(self.obs_first_eval),
                 "prior_noise_observed": prior_noise,
+                **meta_extra,
             },
             "genotypes": {"values": genotypes, "true_obj": true_obj, "first_orig_eval": first_orig_eval},
-            "events": {
-                "orig_geno": orig_geno,
-                "eval_geno": eval_geno if prior_noise else None,
-                "obs_obj": np.asarray(self.observed, dtype=np.float64).reshape(n, n_obj),
-                "obs_id": np.asarray(self.obs_id, dtype=np.int32),
-            },
+            "events": events,
             "gen_last_eval": np.asarray(self.gen_last_eval, dtype=np.int64),
             "current_population": {
                 "gen": np.asarray(self.population_gens, dtype=np.int32),
@@ -640,4 +758,5 @@ class MOEvaluationLogger:
                 {"hv_noisy": hv["noisy_archive__noisy"], "hv_clean": hv["noisy_archive__clean"]})),
             "clean_archive": archive_block(archives["clean"], (
                 hv["clean_archive__clean"], {"hv_clean": hv["clean_archive__clean"]})),
+            **extra,
         }

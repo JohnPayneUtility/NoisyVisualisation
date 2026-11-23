@@ -226,7 +226,8 @@ def corrupt_numbering(record):
 
 CORRUPTIONS = {
     "schema": (lambda r: r.update(schema="other.record"), "schema"),
-    "version": (lambda r: r.update(version=3), "version 3"),
+    # version 3 (sampled estimates, SEMO_resampling) is readable now: an unknown version is the next one
+    "version": (lambda r: r.update(version=4), "version 4"),
     "missing block": (lambda r: r.pop("noisy_archive"), "missing"),
     "population missing": (lambda r: r.pop("current_population"), "missing 'current_population'"),
     "population in v1": (lambda r: r.update(version=1), "version-1 record cannot hold"),

@@ -109,9 +109,11 @@ FORWARDER_PUBLIC_NAMES = {
     # longer bound there; every class and helper a config, runner or user reached is kept.
     # MoUMDABase (Stage 3) is the new shared base class of the three MoUMDA variants.
     # MoUMDA_KMeans (clustering MoUMDA) was added to the package later, in umda.py.
+    # SEMO_resampling (deliberate amendment: independent fixed resampling) was added later, in semo.py,
+    # beside an unchanged SEMO.
     "MOAlgorithms": frozenset({
         "MoUMDA", "MoUMDABase", "MoUMDA_KMeans", "MoUMDA_ParetoArchive", "MoUMDA_noDuplicates", "NSGA2", "OptimisationAlgorithm",
-        "SEMO", "front_sig", "mo_umda_update_full", "mo_umda_update_with_archive", "mut_flip_one_bit",
+        "SEMO", "SEMO_resampling", "front_sig", "mo_umda_update_full", "mo_umda_update_with_archive", "mut_flip_one_bit",
         # record_pareto_data removed (deliberate, MO recording plan v6 Work Group 6): the legacy Pareto
         # recorder is gone; the MO record is the evaluation log's (tracking.mo_logger / results.mo_view).
         "base", "nsga2", "semo", "umda",  # submodules

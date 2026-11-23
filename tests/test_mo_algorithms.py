@@ -61,11 +61,14 @@ MO_PREFIX = "noisyvis.algorithms.multi_objective."
 PUBLIC_MO_NAMES = (
     "OptimisationAlgorithm", "MoUMDABase", "SEMO", "MoUMDA", "MoUMDA_noDuplicates", "MoUMDA_ParetoArchive",
     "MoUMDA_KMeans", "NSGA2",
+    # SEMO_resampling (deliberate amendment): independent fixed resampling beside an unchanged SEMO
+    "SEMO_resampling",
     "mo_umda_update_full", "mo_umda_update_with_archive", "front_sig",
     "mut_flip_one_bit",
 )
+# SEMO_resampling (deliberate amendment): configured by configs/defaults/multiobjective/algos/semo_resampling.yaml
 MO_ALGORITHM_CLASSES = frozenset({"SEMO", "MoUMDA", "MoUMDA_noDuplicates", "MoUMDA_ParetoArchive", "MoUMDA_KMeans",
-                                  "NSGA2"})
+                                  "NSGA2", "SEMO_resampling"})
 
 # B1 (known_broken_configs.py): the one MO target that does not exist.
 KNOWN_UNRESOLVABLE_TARGETS = frozenset({MO_PREFIX + "MoMuPlusLamdaEA"})

@@ -7,7 +7,7 @@ is explicit. Without it the star import would also export the submodule attribut
 """
 
 from .base import OptimisationAlgorithm, front_sig
-from .semo import SEMO, mut_flip_one_bit
+from .semo import SEMO, SEMO_resampling, mut_flip_one_bit
 from .umda import (
     MoUMDABase,
     MoUMDA,
@@ -23,6 +23,7 @@ __all__ = [
     "OptimisationAlgorithm",
     "front_sig",
     "SEMO",
+    "SEMO_resampling",
     "mut_flip_one_bit",
     "MoUMDABase",
     "MoUMDA",
