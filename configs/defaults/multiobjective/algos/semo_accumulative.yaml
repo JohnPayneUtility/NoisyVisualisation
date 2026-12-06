@@ -1,0 +1,9 @@
+# @package _global_
+# SEMO with genotype-pooled accumulative resampling: num_samples new evaluations per assessment, added to
+# every earlier observation of the same genotype; the fitness is the pooled mean.
+algo:
+  name: SEMO_accumulative
+  type: SEMO_accumulative
+  init_args:
+    _target_: noisyvis.algorithms.multi_objective.SEMO_accumulative
+    num_samples: 1

@@ -1,0 +1,9 @@
+# @package _global_
+# SEMO_accumulative with a recoverable live archive: the archive is the non-dominated set of every genotype
+# evaluated so far at its latest pooled estimate, so rejected or removed genotypes can return.
+algo:
+  name: SEMO_accumulative_recoverable
+  type: SEMO_accumulative_recoverable
+  init_args:
+    _target_: noisyvis.algorithms.multi_objective.SEMO_accumulative_recoverable
+    num_samples: 1

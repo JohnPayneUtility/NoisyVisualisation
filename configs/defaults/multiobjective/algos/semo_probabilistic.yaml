@@ -1,0 +1,19 @@
+# @package _global_
+# SEMO with Fieldsend & Everson (2005) probabilistic dominance: independent fixed resampling, one inverse-gamma
+# noise-variance posterior per objective, Gaussian plug-in dominance probabilities, Eq. 8 admission, Eq. 9 removal.
+algo:
+  name: SEMO_probabilistic
+  type: SEMO_probabilistic
+  init_args:
+    _target_: noisyvis.algorithms.multi_objective.SEMO_probabilistic
+    # Independent noisy evaluations per assessment (>= 2: a single sample carries no variance information).
+    # Paper: n=3 and n=30 in the variance-estimation comparisons (Figs 2-3), n=5 in the front comparison
+    # (Fig 5); 5 matches the latter.
+    num_samples: 5
+    # Confidence parameter of Eqs 8 and 9, in (0.5, 1). The paper gives no numerical value; 0.95 is ours.
+    alpha: 0.95
+    # Inverse-gamma prior (Eq 21, shape-scale), the same for every objective, updated independently.
+    # The paper discusses the non-informative limit a, b -> 0 without numerical values; 0.001 is ours.
+    # Both must be > 0; with num_samples >= 2 the variance is then defined at the first comparison.
+    prior_a: 0.001
+    prior_b: 0.001

@@ -4022,6 +4022,9 @@ NEW_MODULES = (
     # SEMO_resampling (deliberate amendment): semo.py imports the standalone sampling statistics, which load
     # with the algorithms package. No third-party package changes.
     "noisyvis.common.sampling",
+    # SEMO_probabilistic (deliberate amendment): semo.py imports the standalone Bayesian noise-variance and
+    # probabilistic-dominance helpers (standard library only). No third-party package changes.
+    "noisyvis.common.noise_model",
 )
 
 # Where an import's module moves. The imported *names* never change (A1).
