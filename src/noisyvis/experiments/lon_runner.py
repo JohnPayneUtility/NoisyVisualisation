@@ -18,6 +18,14 @@ and the helpers extracted from code that was identical between workflows:
 `run_lon_experiment` is genuinely sequential: it calls BinaryLON inline and never uses a worker.
 LON and CoLON merging stay separate: CoLON keeps first-seen feasibility and accumulates visit counts.
 
+`lon.colon_impl: NoisyBinaryCoLON` hands `run_colon_experiment` over to `run_noisy_colon_experiment`
+(absent -> the BinaryCoLON path above, unchanged; any other value raises). The noisy path has its own
+worker (`_run_single_noisy_colon_worker`) and merge (`_merge_noisy_colon`), which sums every count and sum
+across runs instead of keeping first-seen values, and writes one uncompressed row (`_noisy_colon_row`)
+through the same `_log_and_persist_lon_df`. In that row `fitness_values` is the mean penalised noisy
+fitness over the recorded terminal observations (not a first-seen value), and `visit_proportions` is the
+mean number of arrivals per run (it can exceed 1).
+
 Parallel runs merge results in completion order (`as_completed`), so parallel LON/CoLON output is
 nondeterministic by design (risk R27); only the sequential paths are reproducible baselines.
 
@@ -31,6 +39,7 @@ import sys
 import time
 from typing import Any, Dict, List, Tuple, Optional
 import importlib
+import inspect
 
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig, OmegaConf
@@ -49,7 +58,7 @@ from pathlib import Path
 # register both keys; the LON scripts used to do it with star imports, in this order.
 import noisyvis.problems
 import noisyvis.algorithms
-from noisyvis.networks import BinaryLON, BinaryCoLON, compress_lon_aggregated
+from noisyvis.networks import BinaryLON, BinaryCoLON, NoisyBinaryCoLON, compress_lon_aggregated
 
 from noisyvis.results.store import save_or_append_results
 from noisyvis.results.paths import TEMP_DIR, WAREHOUSE_DIR
@@ -253,6 +262,170 @@ def _build_edge_feas_map(edges_dict: Dict[Tuple[Tuple[int,...], Tuple[int,...]],
                          opt_feas_lookup: Dict[Tuple[int,...], int]) -> Dict[Tuple[Tuple[int,...], Tuple[int,...]], int]:
     return { (src, dst): int(opt_feas_lookup.get(dst, 0))
              for (src, dst) in edges_dict.keys() }
+
+
+# -------------------------------
+# NoisyBinaryCoLON (lon.colon_impl: NoisyBinaryCoLON)
+# -------------------------------
+
+NOISY_COLON_REQUIRED = ("comparison_mode", "re_evaluate_accepted_sol", "only_improving_perturbations")
+
+
+def _noisy_colon_settings(cfg: DictConfig) -> Dict[str, Any]:
+    """Validate a resolved NoisyBinaryCoLON config before any run starts; return the worker keyword settings."""
+    missing = [key for key in NOISY_COLON_REQUIRED if getattr(cfg.lon, key, None) is None]
+    if missing:
+        raise ValueError(f"NoisyBinaryCoLON needs these lon settings set explicitly: {missing}")
+    if cfg.lon.comparison_mode not in ("fitness", "deb"):
+        raise ValueError(f"lon.comparison_mode must be 'fitness' or 'deb', got {cfg.lon.comparison_mode!r}")
+    compression = list(getattr(cfg.lon, "compression_accs", ["None"]))
+    if any(comp != "None" for comp in compression):
+        raise ValueError(f"compression is not supported for NoisyBinaryCoLON; "
+                         f"set lon.compression_accs: ['None'] (got {compression})")
+    if not getattr(cfg.problem, "violation_fn", None):
+        raise ValueError("NoisyBinaryCoLON needs problem.violation_fn (the true violation, for annotations)")
+    fitness_fn = getattr(sys.modules['noisyvis.problems'], cfg.problem.fitness_fn)
+    if "return_violation" not in inspect.signature(fitness_fn).parameters:
+        raise ValueError(f"problem.fitness_fn {cfg.problem.fitness_fn!r} does not support return_violation=True")
+    return {
+        "comparison_mode": str(cfg.lon.comparison_mode),
+        "re_evaluate_accepted_sol": bool(cfg.lon.re_evaluate_accepted_sol),
+        "only_improving_perturbations": bool(cfg.lon.only_improving_perturbations),
+        "include_start_nodes": bool(getattr(cfg.lon, "include_start_nodes", False)),
+    }
+
+
+def _run_single_noisy_colon_worker(
+    seed: int,
+    len_sol: int,
+    weights: Tuple[float, ...],
+    attr_fn_name: str,
+    n_flips_mut: int,
+    n_flips_pert: int,
+    pert_attempts: int,
+    fitness_fn_name: str,
+    fit_params: Dict[str, Any],
+    violation_fn_dotted: str,
+    viol_params: Optional[Dict[str, Any]],
+    *,
+    comparison_mode: str,
+    re_evaluate_accepted_sol: bool,
+    only_improving_perturbations: bool,
+    include_start_nodes: bool,
+) -> Dict[str, Any]:
+    """Run one NoisyBinaryCoLON build with a specific seed. Picklable arguments in, its plain result dict out."""
+    _rand.seed(seed)
+    np.random.seed(seed)
+
+    fitness_fn = getattr(sys.modules['noisyvis.problems'], fitness_fn_name)
+    attr_fn = getattr(sys.modules['noisyvis.algorithms'], attr_fn_name)
+    violation_fn = _import_from_dotted(violation_fn_dotted)
+
+    return NoisyBinaryCoLON(
+        pert_attempts=pert_attempts,
+        len_sol=len_sol,
+        weights=weights,
+        attr_function=attr_fn,
+        n_flips_mut=n_flips_mut,
+        n_flips_pert=n_flips_pert,
+        improv_method="best",
+        fitness_function=(fitness_fn, fit_params),
+        violation_function=(violation_fn, viol_params or {}),
+        include_start_nodes=include_start_nodes,
+        only_improving_perturbations=only_improving_perturbations,
+        comparison_mode=comparison_mode,
+        re_evaluate_accepted_sol=re_evaluate_accepted_sol,
+    )
+
+
+def _new_noisy_colon_aggregate() -> Dict[str, Any]:
+    return {"local_optima": [], "node_stats": {}, "true_feas": {}, "true_neigh_feas": {},
+            "edges": {}, "edge_noisy_feas": {}, "n_runs": 0}
+
+
+def _merge_noisy_colon(agg: Dict[str, Any], run: Dict[str, Any]) -> None:
+    """Add one NoisyBinaryCoLON run into agg: every count and sum is added; no first-seen noisy value is kept.
+
+    True feasibility is deterministic, so it is kept once per genotype and checked against every later run.
+    """
+    for opt in run["local_optima"]:
+        stats = run["node_stats"][opt]
+        if opt not in agg["node_stats"]:
+            agg["local_optima"].append(opt)
+            agg["node_stats"][opt] = dict(stats)  # a copy: never alias a run's own dict
+            agg["true_feas"][opt] = run["true_feas"][opt]
+            agg["true_neigh_feas"][opt] = run["true_neigh_feas"][opt]
+            continue
+        if (agg["true_feas"][opt], agg["true_neigh_feas"][opt]) != (run["true_feas"][opt],
+                                                                   run["true_neigh_feas"][opt]):
+            raise ValueError(f"true feasibility of {opt} differs between runs; violation_fn must be deterministic")
+        for key, value in stats.items():
+            agg["node_stats"][opt][key] += value
+    for edge, weight in run["edges"].items():
+        agg["edges"][edge] = agg["edges"].get(edge, 0) + weight
+        agg["edge_noisy_feas"][edge] = agg["edge_noisy_feas"].get(edge, 0) + run["edge_noisy_feas"][edge]
+    agg["n_runs"] += 1
+
+
+def _noisy_colon_row(cfg: DictConfig, prob_info: Dict[str, Any], agg: Dict[str, Any],
+                     settings: Dict[str, Any], fit_params: Dict[str, Any]) -> Dict[str, Any]:
+    """One uncompressed results row from the merged totals (per-run means are never averaged).
+
+    Per-node lists follow local_optima; per-edge dicts have exactly the keys of edges.
+      fitness_values           mean penalised noisy fitness over the recorded terminal observations
+      optima_feasibility       TRUE feasibility (0/1)          noisy_feasibility            noisy_feas / obs
+      neighbour_feasibility    TRUE neighbourhood feasibility  noisy_neighbour_feasibility  nb_noisy_feas / nb_evals
+      visit_counts             arrivals across all runs        visit_proportions            arrivals per run (can be > 1)
+      edge_true_feasibility    true feasibility of the target  edge_noisy_feasibility       noisy-feasible traversals / traversals
+    These are observed at ILS termination, conditional on the search; not unbiased landscape estimates.
+    """
+    opts = agg["local_optima"]
+    stats = agg["node_stats"]
+    edges = dict(agg["edges"])
+    n_runs = agg["n_runs"]
+    fitness_fn = getattr(sys.modules['noisyvis.problems'], cfg.problem.fitness_fn)
+    penalty_param = inspect.signature(fitness_fn).parameters.get("penalty")
+    penalty = fit_params.get("penalty", penalty_param.default if penalty_param is not None else None)
+
+    mean_noisy_fitness = [stats[o]["fit_sum"] / stats[o]["obs"] for o in opts]
+    return {
+        "problem_name": prob_info["name"],
+        "problem_type": prob_info["type"],
+        "problem_goal": prob_info["goal"],
+        "dimensions": prob_info["dimensions"],
+        "opt_global": prob_info["opt_global"],
+        "PID": prob_info["PID"],
+        "LON_Algo": cfg.lon.name,
+        "n_flips_mut": cfg.lon.n_flips_mut,
+        "n_flips_pert": cfg.lon.n_flips_pert,
+        "compression_val": "None",
+        "n_local_optima": len(opts),
+        "local_optima": list(opts),
+        "fitness_values": list(mean_noisy_fitness),
+        "edges": edges,
+        "optima_feasibility": [int(agg["true_feas"][o]) for o in opts],
+        "neighbour_feasibility": [float(agg["true_neigh_feas"][o]) for o in opts],
+        "visit_counts": [stats[o]["visits"] for o in opts],
+        "visit_proportions": [stats[o]["visits"] / n_runs for o in opts],
+        "mean_noisy_fitness": mean_noisy_fitness,
+        "mean_noisy_value": [stats[o]["value_sum"] / stats[o]["obs"] for o in opts],
+        "noisy_feasibility": [stats[o]["noisy_feas"] / stats[o]["obs"] for o in opts],
+        "noisy_neighbour_feasibility": [stats[o]["nb_noisy_feas"] / stats[o]["nb_evals"]
+                                        if stats[o]["nb_evals"] else 0.0 for o in opts],
+        "obs_counts": [stats[o]["obs"] for o in opts],
+        "edge_true_feasibility": {e: int(agg["true_feas"][e[1]]) for e in edges},
+        "edge_noisy_feasibility": {e: agg["edge_noisy_feas"][e] / w for e, w in edges.items()},
+        "noisy_node_stats": {o: dict(stats[o]) for o in opts},
+        "edge_noisy_feas_counts": {e: agg["edge_noisy_feas"][e] for e in edges},
+        "colon_impl": "NoisyBinaryCoLON",
+        "comparison_mode": settings["comparison_mode"],
+        "re_evaluate_accepted_sol": settings["re_evaluate_accepted_sol"],
+        "only_improving_perturbations": settings["only_improving_perturbations"],
+        "fitness_fn": cfg.problem.fitness_fn,
+        "noise_intensity": fit_params.get("noise_intensity"),
+        "penalty": penalty,
+        "num_runs": n_runs,
+    }
 
 
 def _lon_compression_rows(cfg: DictConfig, prob_info: Dict[str, Any], aggregated: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -511,6 +684,12 @@ def run_lon_parallel_experiment(cfg: DictConfig):
 
 
 def run_colon_experiment(cfg: DictConfig):
+    colon_impl = getattr(cfg.lon, "colon_impl", None) or "BinaryCoLON"
+    if colon_impl == "NoisyBinaryCoLON":
+        return run_noisy_colon_experiment(cfg)
+    if colon_impl != "BinaryCoLON":
+        raise ValueError(f"lon.colon_impl must be 'BinaryCoLON' or 'NoisyBinaryCoLON', got {colon_impl!r}")
+
     start_time = time.perf_counter()
     print(OmegaConf.to_yaml(cfg))  # DEBUG
 
@@ -699,6 +878,106 @@ def run_colon_experiment(cfg: DictConfig):
             })
 
         df = pd.DataFrame(rows)
+
+        _log_and_persist_lon_df(df, track)
+
+    # Summary
+    print(df[["compression_val", "n_local_optima"]])
+    print("Compute time (s):", time.perf_counter() - start_time)
+
+
+def run_noisy_colon_experiment(cfg: DictConfig):
+    """CoLON workflow for NoisyBinaryCoLON (selected by lon.colon_impl in run_colon_experiment).
+
+    Same config resolution, seeds (run.seed + i), parallel/sequential loop and persistence as the BinaryCoLON
+    path; runs are merged by summing (_merge_noisy_colon) and written as one uncompressed row.
+    """
+    start_time = time.perf_counter()
+    print(OmegaConf.to_yaml(cfg))  # DEBUG
+
+    # Resolve nested deps, then validate everything before any run starts
+    cfg = resolve_colon_config(cfg)
+    settings = _noisy_colon_settings(cfg)
+
+    # MLflow init (skipped entirely when the experiment sets mlflow.enabled: false)
+    track = mlflow_enabled(cfg)
+    if track:
+        mlflow.set_tracking_uri(cfg.mlflow.tracking_uri)
+        mlflow.set_experiment(cfg.experiment_name)
+
+    # Problem metadata
+    prob_info = {
+        "name": cfg.problem.prob_name,
+        "type": cfg.problem.prob_type,
+        "goal": cfg.problem.opt_goal,
+        "dimensions": cfg.problem.dimensions,
+        "opt_global": cfg.problem.opt_global,
+        "mean_value": cfg.problem.mean_value,
+        "mean_weight": cfg.problem.mean_weight,
+        "PID": cfg.problem.PID,
+    }
+
+    # Fitness, attributes and the (required) true violation function, by name for the workers
+    fitness_fn_name = cfg.problem.fitness_fn
+    fit_params = dict(cfg.problem.fitness_params)
+    attr_fn_name = cfg.problem.attr_function
+    weights = tuple(cfg.problem.weights)
+    violation_fn_dotted = cfg.problem.violation_fn
+    viol_params = dict(getattr(cfg.problem, "violation_params", {}) or {})
+
+    # Parallel controls
+    parallel = bool(getattr(cfg.run, "parallel", False))
+    num_workers = int(getattr(cfg.run, "num_workers", os.cpu_count() or 1))
+
+    with mlflow.start_run(run_name=cfg.lon.name) if track else nullcontext():
+        if track:
+            print("RUN(LON) artifact root:", mlflow.get_artifact_uri())
+            mlflow.log_params({
+                "dimensions": cfg.problem.dimensions,
+                "seed": cfg.run.seed,
+                "num_runs": cfg.run.num_runs,
+                "parallel": parallel,
+                "num_workers": num_workers,
+                "pert_attempts": cfg.lon.pert_attempts,
+                "n_flips_mut": cfg.lon.n_flips_mut,
+                "n_flips_pert": cfg.lon.n_flips_pert,
+                "lon_constrained": True,
+                "violation_fn": violation_fn_dotted,
+                "colon_impl": "NoisyBinaryCoLON",
+                "fitness_fn": fitness_fn_name,
+                **settings,
+                **{f"fit_{k}": v for k, v in fit_params.items()},
+                **{f"viol_{k}": v for k, v in viol_params.items()},
+            })
+
+        aggregated = _new_noisy_colon_aggregate()
+        worker_args = (cfg.problem.dimensions, weights, attr_fn_name, cfg.lon.n_flips_mut, cfg.lon.n_flips_pert,
+                       cfg.lon.pert_attempts, fitness_fn_name, fit_params, violation_fn_dotted, viol_params)
+
+        base_seed = cfg.run.seed
+        total = cfg.run.num_runs
+        done = 0
+
+        if parallel and total > 1:
+            try:
+                with concurrent.futures.ProcessPoolExecutor(max_workers=num_workers) as executor:
+                    futures = [executor.submit(_run_single_noisy_colon_worker, base_seed + i, *worker_args, **settings)
+                               for i in range(total)]
+                    for fut in concurrent.futures.as_completed(futures):
+                        _merge_noisy_colon(aggregated, fut.result())
+                        done += 1
+                        print(f"[{done}/{total}] Run completed")
+            except KeyboardInterrupt:
+                print("Interrupted! Cancelling workers")
+                executor.shutdown(cancel_futures=True)
+                raise
+        else:
+            for i in range(total):
+                _merge_noisy_colon(aggregated, _run_single_noisy_colon_worker(base_seed + i, *worker_args, **settings))
+                done += 1
+                print(f"[{done}/{total}] Run completed")
+
+        df = pd.DataFrame([_noisy_colon_row(cfg, prob_info, aggregated, settings, fit_params)])
 
         _log_and_persist_lon_df(df, track)
 

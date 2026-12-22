@@ -12,7 +12,13 @@ import networkx as nx
 import numpy as np
 
 from ..config import PlotConfig
+from ..styling import feas_colour_bounds, scaled_colour
 from ...common import hamming_distance, sol_tuple_ints, lookup_map
+
+
+def edge_key(source, target) -> str:
+    """JSON-safe key of a LON edge: the dashboard's genotype keys ('1,0,1') of source and target joined by '|'."""
+    return ",".join(str(int(x)) for x in source) + "|" + ",".join(str(int(x)) for x in target)
 
 
 def add_lon_nodes(
@@ -104,7 +110,8 @@ def add_lon_edges(
     local_optima: Dict,
     lon_node_mapping: Dict[Tuple, str],
     config: PlotConfig,
-    opt_feas_map: Optional[Dict] = None
+    opt_feas_map: Optional[Dict] = None,
+    edge_feas_map: Optional[Dict] = None,
 ) -> None:
     """
     Add LON edges to the graph.
@@ -117,12 +124,19 @@ def add_lon_edges(
         local_optima: Dictionary containing edges data
         lon_node_mapping: Mapping of (solution, type) -> node_label
         config: PlotConfig object with settings
-        opt_feas_map: Optional feasibility map for edge coloring
+        opt_feas_map: Optional feasibility map for edge coloring (binary, by the target node)
+        edge_feas_map: Optional per-edge feasibility proportions keyed by edge_key (the noisy source); when given,
+            edges are coloured continuously by their own value, within feas_colour_bounds of the displayed edges
     """
     import plotly.express as px
     # lookup_map imported at module level from common
 
     colour_edges_by_feas = config.lon.edge_colour_feas
+    continuous_edges = colour_edges_by_feas and edge_feas_map is not None
+    if continuous_edges:
+        displayed = [edge_feas_map.get(edge_key(s, t)) for (s, t) in local_optima["edges"]
+                     if (tuple(s), "LON") in lon_node_mapping and (tuple(t), "LON") in lon_node_mapping]
+        edge_vmin, edge_vmax = feas_colour_bounds(displayed, config.lon.feas_scale)
 
     for (source, target), weight in local_optima["edges"].items():
         source_tuple = tuple(source)
@@ -134,11 +148,16 @@ def add_lon_edges(
             tgt_label = lon_node_mapping[tgt_key]
 
             edge_color = 'black'  # default
-            if colour_edges_by_feas and opt_feas_map:
+            if continuous_edges:
+                p = edge_feas_map.get(edge_key(source_tuple, target_tuple))
+                if p is not None:
+                    edge_color = scaled_colour(p, edge_vmin, edge_vmax, config.colorscale)
+            elif colour_edges_by_feas and opt_feas_map:
                 tgt_sol = G.nodes[tgt_label].get('solution', [])
                 feas = lookup_map(opt_feas_map, tgt_sol)
                 if feas is not None:
-                    edge_color = 'green' if int(feas) == 1 else 'red'
+                    # Binary target feasibility: the colourscale's end colours, matching the node colours
+                    edge_color = scaled_colour(1.0 if int(feas) == 1 else 0.0, 0.0, 1.0, config.colorscale)
 
             G.add_edge(src_label, tgt_label, weight=weight, color=edge_color, edge_type='LON')
 

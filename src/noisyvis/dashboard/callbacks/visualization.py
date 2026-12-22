@@ -23,6 +23,8 @@ from ..helpers import (
     get_mean_run,
     get_median_run,
     select_top_runs_by_fitness,
+    select_feas_maps,
+    select_fitness_values,
     _get_noise_param_label,
 )
 from ...viz import (
@@ -322,7 +324,10 @@ def handle_print_mode(annotation_options):
      Input('lon-scatter-y-axis', 'value'),
      Input('lon-scatter-plot-style', 'value'),
      Input('lon-scatter-multi-noise', 'value'),
-     Input('mo-stn-node-size', 'value')]
+     Input('mo-stn-node-size', 'value'),
+     Input('LON-feas-source', 'value'),
+     Input('LON-feas-scale', 'value'),
+     Input('LON-fitness-source', 'value')]
 )
 def update_plot(optimum, PID, opt_goal, options, run_options, STN_lower_fit_limit,
                 LO_fit_percent, LON_options, LON_node_colour_mode, LON_surface_colour, LON_edge_colour_feas,
@@ -336,7 +341,8 @@ def update_plot(optimum, PID, opt_goal, options, run_options, STN_lower_fit_limi
                 annotation_options, fit_func, info_panel_x, info_panel_y,
                 axes_text_scale, annotation_text_scale, plot_theme, plot_2d_data,
                 lon_scatter_x, lon_scatter_y, lon_scatter_plot_style, lon_scatter_multi_noise,
-                mo_stn_node_size):
+                mo_stn_node_size, LON_feas_source='true', LON_feas_scale='normalised',
+                LON_fitness_source='penalised'):
     """
     Main visualization callback - orchestrates the visualization pipeline.
 
@@ -345,6 +351,13 @@ def update_plot(optimum, PID, opt_goal, options, run_options, STN_lower_fit_limi
     """
     t_start = time.perf_counter()
     print('\033[1m\033[31mCreating new Plot...\033[0m', flush=True)
+
+    # Fitness source: the stored mean penalised noisy fitness, or the mean noisy value (only when the LON data has
+    # it); every LON fitness use downstream (node height, colour, surface, filters, stats) reads this one list
+    fitness_source, local_optima = select_fitness_values(local_optima, LON_fitness_source)
+
+    # Feasibility source: the stored true or noisy feasibility lookups (noisy only when the LON data has them)
+    feas_source, opt_feas_map, neigh_feas_map, edge_feas_map = select_feas_maps(local_optima, LON_feas_source)
 
     # ==========
     # STEP 1: Parse all callback inputs into configuration object
@@ -389,6 +402,8 @@ def update_plot(optimum, PID, opt_goal, options, run_options, STN_lower_fit_limi
         node_size_metric=stn_node_size_metric or 'generations',
         colorscale=plot_theme or 'Viridis',
         mo_node_size=mo_stn_node_size,
+        lon_feas_source=feas_source,
+        lon_feas_scale=LON_feas_scale,
     )
 
     # Apply viridis color palette for series if enabled
@@ -627,15 +642,12 @@ def update_plot(optimum, PID, opt_goal, options, run_options, STN_lower_fit_limi
     # ==========
     # STEP 4: Add LON nodes and edges (if provided)
     # ==========
-    opt_feas_map = {}
-    neigh_feas_map = {}
+    # opt/neigh/edge feasibility maps: chosen above by the Feasibility source (select_feas_maps)
     visit_prop_map = {}
 
     if local_optima:
-        # Extract CoLON colour maps
+        # Extract CoLON visit proportions
         if isinstance(local_optima, dict):
-            opt_feas_map = local_optima.get("opt_feas_map", {}) or {}
-            neigh_feas_map = local_optima.get("neigh_feas_map", {}) or {}
             visit_prop_map = local_optima.get("visit_prop_map", {}) or {}
 
         # Convert and filter local optima data
@@ -651,7 +663,7 @@ def update_plot(optimum, PID, opt_goal, options, run_options, STN_lower_fit_limi
         fitness_dict = {node: data['fitness'] for node, data in G.nodes(data=True)}
 
         # Add LON edges
-        add_lon_edges(G, local_optima_processed, lon_node_mapping, config, opt_feas_map)
+        add_lon_edges(G, local_optima_processed, lon_node_mapping, config, opt_feas_map, edge_feas_map)
         print('LOCAL OPTIMA ADDED')
 
     # ==========
@@ -682,7 +694,7 @@ def update_plot(optimum, PID, opt_goal, options, run_options, STN_lower_fit_limi
     # ==========
     if config.plot_type in ('RegLon', 'NLon_box', 'NLon_IQR'):
         print('CREATING PLOT...')
-        traces = build_all_traces(G, pos, config, node_noise, fitness_dict, neigh_feas_map)
+        traces = build_all_traces(G, pos, config, node_noise, fitness_dict, neigh_feas_map, opt_feas_map)
 
         if 'show-guides' in (annotation_options or []):
             traces.extend(create_guide_traces(G, pos))
@@ -958,18 +970,19 @@ def update_plot(optimum, PID, opt_goal, options, run_options, STN_lower_fit_limi
                    f'layout: {t_layout - t_graph:.2f} s, figure: {t_fig - t_layout:.2f} s)')
     print(timing_text, flush=True)
 
-    # Build LON stats table
+    # Build LON stats table (feasible/infeasible counts always use the binary TRUE feasibility)
+    true_opt_feas_map = select_feas_maps(local_optima, 'true')[1]
     lon_nodes = [n for n in G.nodes() if "Local Optimum" in n]
     total_optima = len(lon_nodes)
     if total_optima > 0:
-        if opt_feas_map:
+        if true_opt_feas_map:
             feasible = sum(
                 1 for n in lon_nodes
-                if opt_feas_map.get(",".join(str(int(x)) for x in G.nodes[n].get('solution', []))) == 1
+                if true_opt_feas_map.get(",".join(str(int(x)) for x in G.nodes[n].get('solution', []))) == 1
             )
             infeasible = sum(
                 1 for n in lon_nodes
-                if opt_feas_map.get(",".join(str(int(x)) for x in G.nodes[n].get('solution', []))) == 0
+                if true_opt_feas_map.get(",".join(str(int(x)) for x in G.nodes[n].get('solution', []))) == 0
             )
             feas_display, infeas_display = str(feasible), str(infeasible)
         else:

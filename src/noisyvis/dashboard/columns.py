@@ -22,6 +22,16 @@ LON_HIDDEN_COLUMNS = [
     'neighbour_feasibility',
     'visit_counts',
     'visit_proportions',
+    # NoisyBinaryCoLON rows (list/dict-valued: the LON table can neither render nor filter them)
+    'mean_noisy_fitness',
+    'mean_noisy_value',
+    'noisy_feasibility',
+    'noisy_neighbour_feasibility',
+    'obs_counts',
+    'edge_true_feasibility',
+    'edge_noisy_feasibility',
+    'noisy_node_stats',
+    'edge_noisy_feas_counts',
 ]
 
 # Columns to hide in algorithm table (table 2)

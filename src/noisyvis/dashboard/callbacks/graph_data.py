@@ -6,7 +6,9 @@ from dash import Input, Output, State
 
 from ..instance import app
 from ..data import df, df_LONs, LON_display_columns
-from ..helpers import _filter_penalty, convert_to_split_edges_format
+from ..helpers import (NOISY_FEAS_COLUMNS, _filter_penalty, convert_to_split_edges_format, feas_source_options,
+                       fitness_source_options, noisy_value_fitness,
+                       noisy_feas_maps)
 from ..layout.stores import LON_TABLE_SELECTED_PID_STORE
 from ..mo_frames import DEFAULT_STN_POV, DEFAULT_STN_VIEW, row_view, stn_view_entries, stn_view_fronts
 
@@ -40,7 +42,7 @@ def update_lon_data(selected_rows, LON_table_data):
     LON_plotting_cols = [
         'local_optima', 'fitness_values', 'edges',
         'optima_feasibility', 'neighbour_feasibility', 'visit_proportions',
-    ]
+    ] + list(NOISY_FEAS_COLUMNS) + ['mean_noisy_value']
 
     df_filtered = pd.DataFrame(selected_data)
     mask = pd.Series(True, index=df_LONs.index)
@@ -109,6 +111,18 @@ def update_lon_data(selected_rows, LON_table_data):
     dict_result_SE["opt_feas_map"] = combined["opt_feas_map"]
     dict_result_SE["neigh_feas_map"] = combined["neigh_feas_map"]
     dict_result_SE["visit_prop_map"] = combined["visit_prop_map"]
+
+    # Noisy feasibility (NoisyBinaryCoLON rows): the stored aggregated columns, beside the true maps, only
+    # when every row has them; the Feasibility source dropdown chooses between them in update_plot
+    noisy_maps = noisy_feas_maps(rows)
+    if noisy_maps is not None:
+        dict_result_SE.update(noisy_maps)
+
+    # Mean noisy value (NoisyBinaryCoLON rows): aligned with fitness_values, only when every row has it; the
+    # Fitness source dropdown chooses between them in update_plot
+    noisy_values = noisy_value_fitness(rows)
+    if noisy_values is not None:
+        dict_result_SE["noisy_value_fitness_values"] = noisy_values
 
     return dict_result_SE
 
@@ -235,3 +249,18 @@ def process_STN_data(stn_rows, mo_plot_type, mo_stn_pov, group_cols=['algo_name'
 def toggle_mo_stn_pov(mo_plot_type):
     """The point of view only applies to a view that pairs two fronts."""
     return stn_view_fronts(mo_plot_type or DEFAULT_STN_VIEW)[1] is None
+
+
+# Offer the Noisy feasibility source and the Mean noisy value fitness source only when the LON data carries them
+@app.callback(
+    Output('LON-feas-source', 'options'),
+    Output('LON-feas-source', 'value'),
+    Output('LON-fitness-source', 'options'),
+    Output('LON-fitness-source', 'value'),
+    Input('LON_data', 'data'),
+    State('LON-feas-source', 'value'),
+    State('LON-fitness-source', 'value'),
+)
+def toggle_lon_source_options(lon_data, current_feas_source, current_fitness_source):
+    return (*feas_source_options(lon_data, current_feas_source),
+            *fitness_source_options(lon_data, current_fitness_source))

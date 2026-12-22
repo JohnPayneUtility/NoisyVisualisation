@@ -1,0 +1,60 @@
+# Harness config: tiny NoisyBinaryCoLON run through run_colon_parallel.py (noisy CoLON, Stage 3).
+#
+# lon.colon_impl selects NoisyBinaryCoLON; the three construction settings must be explicit.
+# V2 penalised noise, so perceived and true feasibility can disagree. Sequential by default; the
+# tests also run it with run.parallel=true run.num_workers=2 and compare the summed counts.
+
+experiment_name: "noisy_colon_harness"
+
+run:
+  num_runs: 4
+  seed: 1
+  parallel: false
+  num_workers: 1
+
+mlflow:
+  enabled: false
+  tracking_uri: "data/mlruns"
+
+lon:
+  name: NoisyCoLON_harness
+  colon_impl: NoisyBinaryCoLON
+  comparison_mode: fitness
+  re_evaluate_accepted_sol: false
+  only_improving_perturbations: false
+  include_start_nodes: false
+  pert_attempts: 15
+  n_flips_mut: 1
+  n_flips_pert: 2
+  compression_accs: ["None"]
+
+problem:
+  PID: f1_l-d_kp_10_269
+  prob_name: knapsack
+  prob_type: discrete
+  opt_goal: maximise
+  dimensions: null   # set after loading
+  opt_global: null   # set after loading
+  capacity: null
+  mean_value: null
+  mean_weight: null
+  items_dict: null
+
+  violation_fn: noisyvis.problems.constraints.knap_violation
+  violation_params:
+    items_dict: null   # set after loading
+    capacity: null     # set after loading
+
+  loader:
+    _target_: noisyvis.problems.instances.load_problem_KP
+    filename: f1_l-d_kp_10_269
+
+  fitness_fn: eval_noisy_kp_v2_penalty
+  fitness_params:
+    items_dict: null   # set after loading
+    capacity: null     # set after loading
+    noise_intensity: 1
+    penalty: 10
+
+  attr_function: binary_attribute
+  weights: [1.0]

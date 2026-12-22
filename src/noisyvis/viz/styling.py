@@ -15,6 +15,39 @@ from .config import PlotConfig
 from ..common import sol_tuple_ints, lookup_map
 
 
+# ---- Continuous feasibility colouring (shared by nodes, edges, colourbars and surfaces) ----
+
+def feas_colour_bounds(values, scale: str = 'normalised') -> Tuple[float, float]:
+    """(vmin, vmax) for continuous feasibility colouring.
+
+    'fixed' -> (0, 1). 'normalised' -> the min/max of the values present (None ignored), or (0, 1) when none are.
+    """
+    present = [float(v) for v in values if v is not None]
+    if scale == 'fixed' or not present:
+        return 0.0, 1.0
+    return min(present), max(present)
+
+
+def scaled_colour(value: float, vmin: float, vmax: float, colorscale: str) -> str:
+    """Sample `colorscale` at `value` within [vmin, vmax]; equal bounds give the midpoint (no division by zero)."""
+    norm = (float(value) - vmin) / (vmax - vmin) if vmax > vmin else 0.5
+    return px.colors.sample_colorscale(colorscale, float(np.clip(norm, 0.0, 0.9999)))[0]
+
+
+def continuous_feas_map(config: PlotConfig, opt_feas_map: Optional[Dict], neigh_feas_map: Optional[Dict]):
+    """The map that LON node colouring reads continuously, or None for fitness/binary/basic colouring.
+
+    'neigh' -> neighbourhood feasibility (true or noisy, whichever was selected); 'feasible' with the noisy
+    feasibility source -> noisy node feasibility proportions (never thresholded).
+    """
+    mode = config.lon.node_colour_mode
+    if mode == 'neigh':
+        return neigh_feas_map or {}
+    if mode == 'feasible' and config.lon.feas_source == 'noisy':
+        return opt_feas_map or {}
+    return None
+
+
 def apply_generation_coloring(G: nx.MultiDiGraph, colorscale: str = "Viridis") -> None:
     """
     Apply generation-based coloring to nodes in the graph.
@@ -183,18 +216,12 @@ def apply_node_colors(
     else:
         min_fit = max_fit = 0.0
 
-    # Compute neighbourhood feasibility range for 'neigh' mode colouring
-    if node_colour_mode == 'neigh' and neigh_feas_map and local_optimum_nodes:
-        neigh_vals = []
-        for node in local_optimum_nodes:
-            sol_tuple = sol_tuple_ints(G.nodes[node].get('solution', []))
-            p = lookup_map(neigh_feas_map, sol_tuple)
-            if p is not None:
-                neigh_vals.append(float(p))
-        min_neigh = min(neigh_vals) if neigh_vals else 0.0
-        max_neigh = max(neigh_vals) if neigh_vals else 1.0
-    else:
-        min_neigh, max_neigh = 0.0, 1.0
+    # Continuous feasibility colouring ('neigh', or 'feasible' with the noisy source): one map, one set of bounds
+    cont_map = continuous_feas_map(config, opt_feas_map, neigh_feas_map)
+    if cont_map is not None:
+        cont_vals = [lookup_map(cont_map, sol_tuple_ints(G.nodes[node].get('solution', [])))
+                     for node in local_optimum_nodes]
+        min_feas, max_feas = feas_colour_bounds(cont_vals, config.lon.feas_scale)
 
     # Node colours
     for node, data in G.nodes(data=True):
@@ -216,17 +243,17 @@ def apply_node_colors(
                     norm = 0.5
                 data['color'] = px.colors.sample_colorscale(config.colorscale, float(np.clip(norm, 0.0, 0.9999)))[0]
 
-            elif node_colour_mode == 'feasible':
-                feas = lookup_map(opt_feas_map, sol_tuple)
-                data['color'] = ('green' if int(feas) == 1 else 'red') if feas is not None else 'grey'
+            elif cont_map is not None:
+                # Neighbourhood feasibility, or noisy node feasibility: continuous proportions
+                p = lookup_map(cont_map, sol_tuple)
+                data['color'] = scaled_colour(p, min_feas, max_feas, config.colorscale) if p is not None else 'grey'
 
-            elif node_colour_mode == 'neigh':
-                p = lookup_map(neigh_feas_map, sol_tuple)
-                if p is not None:
-                    norm = (float(p) - min_neigh) / (max_neigh - min_neigh) if max_neigh > min_neigh else 0.5
-                    data['color'] = px.colors.sample_colorscale(config.colorscale, float(np.clip(norm, 0.0, 0.9999)))[0]
-                else:
-                    data['color'] = 'grey'
+            elif node_colour_mode == 'feasible':
+                # True node feasibility: binary, drawn with the colourscale's end colours (feasible = max,
+                # infeasible = min), the same colours the continuous paths give full and zero feasibility
+                feas = lookup_map(opt_feas_map, sol_tuple)
+                data['color'] = (scaled_colour(1.0 if int(feas) == 1 else 0.0, 0.0, 1.0, config.colorscale)
+                                 if feas is not None else 'grey')
 
             else:
                 data['color'] = 'grey'

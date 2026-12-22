@@ -92,6 +92,8 @@ class LONConfig:
     edge_size: float = 2.0
     lmds_multiplier: float = 1.0
     visit_proportion_size: bool = False
+    feas_source: str = 'true'        # 'true' | 'noisy': which stored feasibility the LON colouring uses
+    feas_scale: str = 'normalised'   # continuous feasibility colour bounds: 'normalised' (min/max) | 'fixed' (0..1)
 
 
 @dataclass
@@ -204,6 +206,8 @@ def parse_callback_inputs(
     node_size_metric: str = 'generations',
     colorscale: str = 'Viridis',
     mo_node_size: str = 'all',
+    lon_feas_source: str = 'true',
+    lon_feas_scale: str = 'normalised',
 ) -> PlotConfig:
     """
     Parse raw callback inputs into a structured PlotConfig object.
@@ -314,6 +318,8 @@ def parse_callback_inputs(
             edge_size=lon_edge_size_slider,
             lmds_multiplier=lmds_multiplier if lmds_multiplier is not None else 1.0,
             visit_proportion_size='LON-visit-size' in lon_options,
+            feas_source=lon_feas_source or 'true',
+            feas_scale=lon_feas_scale or 'normalised',
         ),
         noisy_lon=NoisyLONConfig(
             fit_func=nlon_fit_func,

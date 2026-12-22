@@ -12,6 +12,7 @@ import plotly.graph_objects as go
 import plotly.express as px
 
 from .config import PlotConfig
+from .styling import continuous_feas_map, feas_colour_bounds
 from ..common import hamming_distance, sol_tuple_ints, lookup_map
 from ..common.geometry import quadratic_bezier, should_label_edge
 from ..results.paths import PLOTS_DIR
@@ -912,12 +913,15 @@ def create_lon_mesh_trace(
     z: List[float],
     colour_values: Optional[List[float]] = None,
     opacity: float = 0.3,
+    cmin: Optional[float] = None,
+    cmax: Optional[float] = None,
 ) -> Optional[go.Mesh3d]:
     """
     Create a Mesh3d surface over LON nodes using Delaunay triangulation in the x/y plane.
 
     Returns None if fewer than 3 nodes are available (triangulation requires at least 3 points).
     If colour_values is provided, vertices are coloured by that array; otherwise a flat colour is used.
+    cmin/cmax fix the colour range (None: Plotly's own range over colour_values, as before).
     """
     if len(x) < 3:
         return None
@@ -927,6 +931,8 @@ def create_lon_mesh_trace(
             delaunayaxis='z',
             intensity=colour_values,
             intensitymode='vertex',
+            cmin=cmin,
+            cmax=cmax,
             colorscale='Viridis',
             showscale=False,
             opacity=opacity,
@@ -1061,6 +1067,7 @@ def build_all_traces(
     node_noise: Optional[Dict[str, List[float]]] = None,
     fitness_dict: Optional[Dict[str, float]] = None,
     neigh_feas_map: Optional[Dict] = None,
+    node_feas_map: Optional[Dict] = None,
 ) -> List[go.Scatter3d]:
     """
     Build all traces for the visualization.
@@ -1073,6 +1080,8 @@ def build_all_traces(
         config: PlotConfig object
         node_noise: Optional noisy fitness data
         fitness_dict: Optional base fitness data
+        neigh_feas_map: Optional neighbourhood feasibility (selected source)
+        node_feas_map: Optional node feasibility (selected source); continuous only with the noisy source
 
     Returns:
         List of all Scatter3d traces
@@ -1097,6 +1106,9 @@ def build_all_traces(
     traces.append(LON_node_trace)
     traces.append(node_trace)
     traces.append(noisy_node_trace)
+
+    # Bounds of a neighbourhood-feasibility surface, for its own colourbar (set below when one is drawn)
+    surface_bar = None
 
     # Add LON mesh / surface if enabled — collect node coords once and share
     if config.lon.display_mesh or config.lon.display_surface:
@@ -1123,7 +1135,10 @@ def build_all_traces(
             colour_values = resolved
 
         if config.lon.display_mesh:
-            mesh_trace = create_lon_mesh_trace(lon_x, lon_y, lon_z, colour_values)
+            # Normalised scale: the mesh keeps Plotly's own range (None); fixed scale: 0..1
+            mesh_bounds = (0.0, 1.0) if (colour_values is not None and config.lon.feas_scale == 'fixed') else (None, None)
+            mesh_trace = create_lon_mesh_trace(lon_x, lon_y, lon_z, colour_values,
+                                               cmin=mesh_bounds[0], cmax=mesh_bounds[1])
             if mesh_trace is not None:
                 traces.append(mesh_trace)
         if config.lon.display_surface:
@@ -1133,7 +1148,7 @@ def build_all_traces(
             surf_colour_values = colour_values
             surf_cmin = surf_cmax = None
             if config.lon.surface_colour == 'neigh_feas' and colour_values is not None:
-                surf_cmin, surf_cmax = (min(valid_neigh_vals), max(valid_neigh_vals)) if valid_neigh_vals else (0.0, 1.0)
+                surf_cmin, surf_cmax = feas_colour_bounds(valid_neigh_vals, config.lon.feas_scale)
             elif config.lon.surface_colour == 'fitness' and lon_z:
                 surf_colour_values = lon_z
                 surf_cmin, surf_cmax = min(lon_z), max(lon_z)
@@ -1144,28 +1159,34 @@ def build_all_traces(
             )
             if surface_trace is not None:
                 traces.append(surface_trace)
+                if config.lon.surface_colour == 'neigh_feas' and colour_values is not None:
+                    surface_bar = (surf_cmin, surf_cmax)
 
-    # Add LON colorbar when a continuous colour scale is in use
+    # Add LON colorbar when a continuous colour scale is in use (fitness, neighbourhood feasibility, or noisy
+    # node feasibility); feasibility bounds come from the same helper as the node colours
     lon_mode = config.lon.node_colour_mode
-    if lon_mode in ('fitness', 'neigh'):
+    cont_map = continuous_feas_map(config, node_feas_map, neigh_feas_map)
+    if lon_mode == 'fitness' or cont_map is not None:
         local_optimum_nodes = [n for n in G.nodes() if "Local Optimum" in n]
         if local_optimum_nodes:
             if lon_mode == 'fitness':
                 all_fit = [G.nodes[n]['fitness'] for n in local_optimum_nodes]
                 cmin, cmax, title = min(all_fit), max(all_fit), 'Fitness'
             else:
-                neigh_vals = []
-                for n in local_optimum_nodes:
-                    sol = sol_tuple_ints(G.nodes[n].get('solution', []))
-                    val = lookup_map(neigh_feas_map, sol) if neigh_feas_map else None
-                    if val is not None:
-                        neigh_vals.append(float(val))
-                cmin = min(neigh_vals) if neigh_vals else 0.0
-                cmax = max(neigh_vals) if neigh_vals else 1.0
-                title = 'Neighbourhood<br>Feasibility'
+                cont_vals = [lookup_map(cont_map, sol_tuple_ints(G.nodes[n].get('solution', [])))
+                             for n in local_optimum_nodes]
+                cmin, cmax = feas_colour_bounds(cont_vals, config.lon.feas_scale)
+                title = 'Neighbourhood<br>Feasibility' if lon_mode == 'neigh' else 'Node<br>Feasibility'
             # Shift right if an evals colorbar is also present to avoid overlap
             x_pos = 1.17 if eval_range is not None else 1.02
             traces.append(create_lon_colorbar_trace(cmin, cmax, title, x_pos, colorscale=config.colorscale))
+
+    # Neighbourhood-feasibility surface colourbar, unless the node colourbar already describes it ('neigh' nodes
+    # use the same map and bounds); placed after the colourbars already present
+    if surface_bar is not None and lon_mode != 'neigh':
+        n_bars = (eval_range is not None) + (lon_mode == 'fitness' or cont_map is not None)
+        traces.append(create_lon_colorbar_trace(*surface_bar, 'Surface:<br>Neighbourhood<br>Feasibility',
+                                                1.02 + 0.15 * n_bars, colorscale=config.colorscale))
 
     # Add boxplot traces if needed
     if config.plot_type in ('NLon_box', 'NLon_IQR') and node_noise and fitness_dict:

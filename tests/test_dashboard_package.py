@@ -108,6 +108,8 @@ CALLBACK_ORDER = ['..schematic-graph.figure...schematic-legend.children..',
  'STN_data.data',
  '..STN_data_processed.data...STN_series_labels.data...noisy_fitnesses_data.data...STN_MO_data.data...STN_MO_series_labels.data..',
  'mo_stn_pov.disabled',
+ # Noisy CoLON, Stage 4 (deliberate amendment): toggle_lon_source_options (Stage 4b: also the fitness source), last in graph_data.py
+ '..LON-feas-source.options...LON-feas-source.value...LON-fitness-source.options...LON-fitness-source.value..',
  'run-print-info.style',
  'print_STN_series_labels.children',
  'axis-values.data',
@@ -120,9 +122,9 @@ CALLBACK_ORDER = ['..schematic-graph.figure...schematic-legend.children..',
  # Rank Layers (Multi) (deliberate amendment): its controls callback, registered last
  '..paretoMultiRuns.options...paretoMultiRuns.value...paretoMultiStep.max...paretoMultiStep.marks...paretoMultiStep.value...paretoMultiStep.disabled...paretoMultiEvals.value...paretoMultiEvals.max...paretoMultiEvals.disabled...paretoMultiStatus.children...paretoMultiMax.max...paretoMultiMax.marks...paretoMultiMax.value...paretoMultiMax.disabled...paretoMultiNavigation.style..']
 
-CALLBACK_LIST_DIGEST = 'decb48d9d07e53420f45faf95f6feccba07c0da926335a5f111c6203f5d9af10'
+CALLBACK_LIST_DIGEST = '61a5c99425ff34b4660dde6ce81712704e55d13e390e38f5c3d23411430fb27a'
 
-DEPENDENCIES_DIGEST = '383ad33b3126f88516f8bc2b03cb3f1147b4b69cb156c517372f44a04c33ba9c'
+DEPENDENCIES_DIGEST = '92ea78e5240b3dc20e095a0a83cda04f0c5e9b98701939de473cc1554b94bc32'
 
 # Pareto tab options (deliberate amendment): updateParetoPlot gains the paretoHistoricalArchive and
 # paretoAttainmentSurface checklists (two new layout ids) and State STN_data, from which it builds any
@@ -212,7 +214,7 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                                                                                         'literals': 'be02d83664a644a710d01376409d09088dda76cc66c428247c7429a1c6a67743',
                                                                                         'module': 'dashboard/Dashboard.py',
                                                                                         'name': 'handle_print_mode',
-                                                                                        'order': 39,
+                                                                                        'order': 40,
                                                                                         'params': ['annotation_options'],
                                                                                         'prevent_initial_call': True,
                                                                                         'state': []},
@@ -241,7 +243,7 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                                                                        'boxplot_values'],
                                                             'prevent_initial_call': False,
                                                             'state': []},
- '..trajectory-plot.figure...run-print-info.children...stn-stats-table.children...lon-stats-table.children...lon-feas-error-scatter.figure...lon-selected-correlation.children...lon-feas-error-correlations.children...plot-timing-info.children..': {'ast': '41e30fb1c7371384a367ed4476f4e57209d653effc74e8d9833663c6122a8bde',
+ '..trajectory-plot.figure...run-print-info.children...stn-stats-table.children...lon-stats-table.children...lon-feas-error-scatter.figure...lon-selected-correlation.children...lon-feas-error-correlations.children...plot-timing-info.children..': {'ast': 'd786f635c36e2bb79317eecbb30aa409d7e1d363e8d4ffc20b1983a70409a453',
                                                                                                                                                                                                                            'inputs': ['optimum.data',
                                                                                                                                                                                                                                       'PID.data',
                                                                                                                                                                                                                                       'opt_goal.data',
@@ -296,11 +298,13 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                                                                                                                                                                                                                                       'lon-scatter-x-axis.value',
                                                                                                                                                                                                                                       'lon-scatter-y-axis.value',
                                                                                                                                                                                                                                       'lon-scatter-plot-style.value',
-                                                                                                                                                                                                                                      'lon-scatter-multi-noise.value', 'mo-stn-node-size.value'],
-                                                                                                                                                                                                                           'literals': '5c4139dd4948f0dc5901ac507ff1e0dcd77434391ef6860b80bdb7162381e3ab',
+                                                                                                                                                                                                                                      'lon-scatter-multi-noise.value', 'mo-stn-node-size.value',
+                                                                                                                                                                                                                                      'LON-feas-source.value', 'LON-feas-scale.value',
+                                                                                                                                                                                                                                      'LON-fitness-source.value'],
+                                                                                                                                                                                                                           'literals': '227594ac4f33f12b6a273ca2731d87758a6b2c190234992dc89e6243e1205a91',
                                                                                                                                                                                                                            'module': 'dashboard/Dashboard.py',
                                                                                                                                                                                                                            'name': 'update_plot',
-                                                                                                                                                                                                                           'order': 40,
+                                                                                                                                                                                                                           'order': 41,
                                                                                                                                                                                                                            'params': ['optimum',
                                                                                                                                                                                                                                       'PID',
                                                                                                                                                                                                                                       'opt_goal',
@@ -355,7 +359,9 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                                                                                                                                                                                                                                       'lon_scatter_x',
                                                                                                                                                                                                                                       'lon_scatter_y',
                                                                                                                                                                                                                                       'lon_scatter_plot_style',
-                                                                                                                                                                                                                                      'lon_scatter_multi_noise', 'mo_stn_node_size'],
+                                                                                                                                                                                                                                      'lon_scatter_multi_noise', 'mo_stn_node_size',
+                                                                                                                                                                                                                                      'LON_feas_source', 'LON_feas_scale',
+                                                                                                                                                                                                                                      'LON_fitness_source'],
                                                                                                                                                                                                                            'prevent_initial_call': False,
                                                                                                                                                                                                                            'state': []},
  '2DBoxAdvancedMisjudgementsSO.figure': {'ast': 'c53d16ee5a0a4774f2af690a8318cf4813881213a63e7fbd9901b771556705f1',
@@ -528,9 +534,9 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                                'params': ['tab'],
                                'prevent_initial_call': False,
                                'state': []},
- 'LON_data.data': {'ast': '83f6408221d6460dee9767b4223812c5d6da1787938c5e6a30f3928f675dd11c',
+ 'LON_data.data': {'ast': 'e8ee3f671e3df4108fcc30a0b889aa94a829b7bcb40b761292db8a39e7e1a7ed',
                    'inputs': ['LON_table.selected_rows'],
-                   'literals': '6fb69bf7487dff26ecab22eff8d3804674436f1899944081d67b102b26d8d469',
+                   'literals': '298af2a75eb999599841706bc77913c04856ba5e3ffe53101377f38ee6506c41',
                    'module': 'dashboard/Dashboard.py',
                    'name': 'update_filtered_view',
                    'order': 32,
@@ -557,7 +563,7 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                       'literals': 'a89565368bc3c07d609e2e3c23f34e6ea7418f08816f87b0a4abbaf161010609',
                       'module': 'dashboard/Dashboard.py',
                       'name': 'clean_axis_values',
-                      'order': 38,
+                      'order': 39,
                       'params': ['custom_x_min',
                                  'custom_x_max',
                                  'custom_y_min',
@@ -741,7 +747,7 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                             'literals': '7b1f28a414bde898dff46f2f91550d4028ccc1e0a645e1f0ef5fe91ecebf4ffb',
                             'module': 'dashboard/callbacks/pareto.py',
                             'name': 'updateParetoPlot',
-                            'order': 41,
+                            'order': 42,
                             'params': ['stn_rows',
                                        'paretoFrontPlotType',
                                        'IndVsDist_IndType',
@@ -790,7 +796,7 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                                       'literals': '48a4b42e43cd07e2cbe8613e36cb3f150da005b7424a5fd8f4be09f36a333c27',
                                       'module': 'dashboard/Dashboard.py',
                                       'name': 'update_table2_selected',
-                                      'order': 37,
+                                      'order': 38,
                                       'params': ['series_list'],
                                       'prevent_initial_call': False,
                                       'state': []},
@@ -799,7 +805,7 @@ CALLBACKS = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitness
                           'literals': '6bfa310fd1a4e7fff91cd0235d7c0db86b65e9165127b0054bd52eb70131e66b',
                           'module': 'dashboard/Dashboard.py',
                           'name': 'toggle_run_print_info',
-                          'order': 36,
+                          'order': 37,
                           'params': ['value'],
                           'prevent_initial_call': False,
                           'state': []},
@@ -855,7 +861,7 @@ CALLBACKS.update({'..paretoFrontOptions.style...paretoRankLayerOptions.style...p
                                                                                             'literals': '168a755ebf4f0a4c69038035a4095aadda98a6aa3f4c0edfd708defd0e6adfe5',
                                                                                             'module': 'dashboard/callbacks/pareto.py',
                                                                                             'name': 'toggle_pareto_plot_options',
-                                                                                            'order': 42,
+                                                                                            'order': 43,
                                                                                             'params': ['paretoFrontPlotType'],
                                                                                             'prevent_initial_call': False,
                                                                                             'state': []},
@@ -872,7 +878,7 @@ CALLBACKS.update({'..paretoFrontOptions.style...paretoRankLayerOptions.style...p
                                                                                                                                                                                                                                                                                                                                                                                               'literals': '63ef910cb6f18729d75d78a02bce537f4b14cc07045ef8e5ce318761ca683c7a',
                                                                                                                                                                                                                                                                                                                                                                                               'module': 'dashboard/callbacks/pareto.py',
                                                                                                                                                                                                                                                                                                                                                                                               'name': 'update_rank_multi_controls',
-                                                                                                                                                                                                                                                                                                                                                                                              'order': 44,
+                                                                                                                                                                                                                                                                                                                                                                                              'order': 45,
                                                                                                                                                                                                                                                                                                                                                                                               'params': ['stn_rows',
                                                                                                                                                                                                                                                                                                                                                                                                          'multi_runs',
                                                                                                                                                                                                                                                                                                                                                                                                          'multi_basis',
@@ -900,7 +906,7 @@ CALLBACKS.update({'..paretoFrontOptions.style...paretoRankLayerOptions.style...p
                                                                                                                                                                                                                                                                                                                                                                                                'literals': '8d588639d6f4675f3f3f73fa8c44642fc9aa32c87e7674839d1223050b8fae5b',
                                                                                                                                                                                                                                                                                                                                                                                                'module': 'dashboard/callbacks/pareto.py',
                                                                                                                                                                                                                                                                                                                                                                                                'name': 'update_rank_layer_controls',
-                                                                                                                                                                                                                                                                                                                                                                                               'order': 43,
+                                                                                                                                                                                                                                                                                                                                                                                               'order': 44,
                                                                                                                                                                                                                                                                                                                                                                                                'params': ['stn_rows',
                                                                                                                                                                                                                                                                                                                                                                                                           'rank_run',
                                                                                                                                                                                                                                                                                                                                                                                                           'rank_basis',
@@ -934,7 +940,7 @@ CONFIG = {'assets_folder': 'src/noisyvis/dashboard/assets',
  'url_base_pathname': None,
  'use_pages': False}
 
-LAYOUT_DIGEST = 'c88a3c14b4db15cccb5be616303f81ca387ac623c482a6176db2dc61ddcf51f4'
+LAYOUT_DIGEST = '696498d905ffcde9bbb685bd984d8717f981a00c53353ff08edd0810bb5269ab'
 
 LAYOUT_IDS = ['2DPlotTabContent',
  '2DPlotTabSelection',
@@ -942,7 +948,10 @@ LAYOUT_IDS = ['2DPlotTabContent',
  'IndVsDist_IndType',
  'LON-edge-colour-feas',
  'LON-edge-size-slider',
+ 'LON-feas-scale',
+ 'LON-feas-source',
  'LON-fit-percent',
+ 'LON-fitness-source',
  'LON-node-colour-mode',
  'LON-node-max',
  'LON-node-min',
@@ -1154,7 +1163,7 @@ FREE_NAMES = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitnes
                                                                                                                                                                                                                            '_get_noise_param_label': {'ast': '8138f0ee5c7dec1bac04a364492ecaaea7efc9881617cd15c590074925088292',
                                                                                                                                                                                                                                                       'kind': 'callable',
                                                                                                                                                                                                                                                       'name': '_get_noise_param_label'},
-                                                                                                                                                                                                                           'add_lon_edges': {'ast': '5c6f73c6f71997c13e9b1452614e546adb34cf291956e851d25b1963ddd040d1',
+                                                                                                                                                                                                                           'add_lon_edges': {'ast': '95c2a3dc5a7c4020a0125326c48eb65372042d3277df1f829cccd9fd08f6176e',
                                                                                                                                                                                                                                              'kind': 'callable',
                                                                                                                                                                                                                                              'name': 'add_lon_edges'},
                                                                                                                                                                                                                            'add_lon_nodes': {'ast': '16374f54f260ab1e2fee43f985834ce62309305b8cc8fbcd9fde6a709a5a1eb5',
@@ -1177,7 +1186,7 @@ FREE_NAMES = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitnes
                                                                                                                                                                                                                            'add_stn_trajectories': {'ast': '18818678708be3d6a31954bf43fadd7d453843d32a390c773116911fcd9c318b',
                                                                                                                                                                                                                                                     'kind': 'callable',
                                                                                                                                                                                                                                                     'name': 'add_stn_trajectories'},
-                                                                                                                                                                                                                           'build_all_traces': {'ast': 'bbf7a780d64370f7afd256b5936c88108af496985a4fd6621068f61359bff168',
+                                                                                                                                                                                                                           'build_all_traces': {'ast': 'cd8792873394ece30d2207aa21e224ca619f75837dc2d9e0653205ec4ae3e9e2',
                                                                                                                                                                                                                                                 'kind': 'callable',
                                                                                                                                                                                                                                                 'name': 'build_all_traces'},
                                                                                                                                                                                                                            'build_correlation_table': {'ast': 'a470beefdd4ef2dba56e076be9b3c67db8df1b0f9071bac568d6a3fc657090f5',
@@ -1251,7 +1260,7 @@ FREE_NAMES = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitnes
                                                                                                                                                                                                                                                              'name': 'increasing_noise_step_indices'},
                                                                                                                                                                                                                            'nx': {'kind': 'module',
                                                                                                                                                                                                                                   'name': 'networkx'},
-                                                                                                                                                                                                                           'parse_callback_inputs': {'ast': 'cedb3a4794a9ccb74fb6cc5fe161f3726c82ce689256655c18f730c9b35ba9e3',
+                                                                                                                                                                                                                           'parse_callback_inputs': {'ast': '74fb1a9e5a74f4059af21ea0e8e3ac513ef0aa2f1d5e5492ffd541c6270909ff',
                                                                                                                                                                                                                                                      'kind': 'callable',
                                                                                                                                                                                                                                                      'name': 'parse_callback_inputs'},
                                                                                                                                                                                                                            'pd': {'kind': 'module',
@@ -2066,6 +2075,8 @@ CHAIN = {'..STN_data_processed.data...STN_series_labels.data...noisy_fitnesses_d
 # from the column constants. Re-captured for that change only.
 # Per-run resources (deliberate amendment): DISPLAY2_DROP_COLUMNS also drops run_wall_time_s,
 # run_cpu_time_s and ram_baseline_mb beside peak_ram_mb, so per-seed values never become table-2 filters.
+# Noisy CoLON, Stage 3 (deliberate amendment, 2026-12-07): LON_HIDDEN_COLUMNS also hides the nine list/dict
+# columns of NoisyBinaryCoLON rows, so they never become LON-table cells or filters. Re-captured for that only.
 TABLES = {'constants': {'DISPLAY1_COLUMNS': ['problem_type',
                                     'problem_goal',
                                     'problem_name',
@@ -2149,7 +2160,16 @@ TABLES = {'constants': {'DISPLAY1_COLUMNS': ['problem_type',
                                       'optima_feasibility',
                                       'neighbour_feasibility',
                                       'visit_counts',
-                                      'visit_proportions']},
+                                      'visit_proportions',
+                                      'mean_noisy_fitness',
+                                      'mean_noisy_value',
+                                      'noisy_feasibility',
+                                      'noisy_neighbour_feasibility',
+                                      'obs_counts',
+                                      'edge_true_feasibility',
+                                      'edge_noisy_feasibility',
+                                      'noisy_node_stats',
+                                      'edge_noisy_feas_counts']},
  'df_no_lists': {'columns': ['PID',
                              'problem_type',
                              'problem_goal',
@@ -3862,6 +3882,68 @@ CALLBACK_MODULES.update({'..paretoFrontOptions.style...paretoRankLayerOptions.st
  '..paretoMultiRuns.options...paretoMultiRuns.value...paretoMultiStep.max...paretoMultiStep.marks...paretoMultiStep.value...paretoMultiStep.disabled...paretoMultiEvals.value...paretoMultiEvals.max...paretoMultiEvals.disabled...paretoMultiStatus.children...paretoMultiMax.max...paretoMultiMax.marks...paretoMultiMax.value...paretoMultiMax.disabled...paretoMultiNavigation.style..': 'dashboard/callbacks/pareto.py',
  '..paretoRankRun.options...paretoRankRun.value...paretoRankStep.max...paretoRankStep.marks...paretoRankStep.value...paretoRankStep.disabled...paretoRankGeneration.max...paretoRankGeneration.value...paretoRankGeneration.disabled...paretoRankStepLabel.children...paretoRankMax.max...paretoRankMax.marks...paretoRankMax.value...paretoRankMax.disabled...paretoRankNavigation.style..': 'dashboard/callbacks/pareto.py'})
 
+# Noisy CoLON, Stage 4 (deliberate amendment, 2026-12-07): LON Options gain the Feasibility source (true/noisy) and
+# Feasibility colour scale (normalised/fixed) dropdowns ('By feasibility (0/1)' is labelled 'Node feasibility').
+# update_lon_data adds the stored noisy feasibility maps to LON_data when every row has them (noisy_feas_maps);
+# a new callback, toggle_lon_feas_source (order 36, last in callbacks/graph_data.py), enables Noisy only then, so
+# the nine later callbacks move down one; update_plot gains Inputs LON-feas-source and LON-feas-scale (defaulted
+# parameters), selects the maps (select_feas_maps) and passes the scale. Re-captured: the order, update_plot's and
+# update_lon_data's contract entries, the new callback's entry, free names, HTTP response and module, update_plot's
+# and update_lon_data's free names, the dependency/callback-list/layout digests and the layout ids. Every existing
+# HTTP response and the chain are unchanged. row_view's, rank_multi_controls' and rank_multi_selection's free-name
+# pins are the known, separate pre-existing failures and stay as they were.
+# Noisy CoLON, Stage 4b (deliberate amendment, 2026-12-07): LON Options gain the Fitness source dropdown
+# (mean noisy penalised fitness / mean noisy value). update_lon_data also stores the rows' mean_noisy_value when every
+# row has it (noisy_value_fitness); the Stage 4 toggle becomes toggle_lon_source_options, which also enables 'Mean
+# noisy value' only then (two more Outputs and a State, so its key changes; still order 36); update_plot gains Input
+# LON-fitness-source (defaulted parameter) and swaps the plotted fitness list once (select_fitness_values).
+# Re-captured: the toggle's key, entry, free names and HTTP response, update_plot's and update_lon_data's contract
+# entries and free names, the dependency/callback-list/layout digests and the layout ids. The order, every other
+# HTTP response and the chain are unchanged.
+NOISY_FEAS_SOURCE_CB = ('..LON-feas-source.options...LON-feas-source.value...LON-fitness-source.options...'
+                        'LON-fitness-source.value..')
+UPDATE_PLOT_CB = ('..trajectory-plot.figure...run-print-info.children...stn-stats-table.children...lon-stats-table.'
+                  'children...lon-feas-error-scatter.figure...lon-selected-correlation.children...lon-feas-error-'
+                  'correlations.children...plot-timing-info.children..')
+CALLBACKS[NOISY_FEAS_SOURCE_CB] = {'ast': '3b71380e12709a125a889532bc070e3dbd7475133e51b5b2c7846b36f5c46c26',
+                                   'inputs': ['LON_data.data'],
+                                   'literals': '20af421be973339ebfea1566cef883b737b063cfd7e41fbd63913faebed93f98',
+                                   'module': 'dashboard/callbacks/graph_data.py',
+                                   'name': 'toggle_lon_source_options',
+                                   'order': 36,
+                                   'params': ['lon_data', 'current_feas_source', 'current_fitness_source'],
+                                   'prevent_initial_call': False,
+                                   'state': ['LON-feas-source.value', 'LON-fitness-source.value']}
+CALLBACK_MODULES[NOISY_FEAS_SOURCE_CB] = 'dashboard/callbacks/graph_data.py'
+FREE_NAMES[NOISY_FEAS_SOURCE_CB] = {'feas_source_options': {'ast': 'beaaa8de50b60bcf2db50f2839398405c76687e8abad5c5e841fa6a3a037d46e',
+                                                            'kind': 'callable',
+                                                            'name': 'feas_source_options'},
+                                    'fitness_source_options': {'ast': '5fb3739eb449a4a51cc099e47627122efb915040d1d611ee92c391ac5b426322',
+                                                               'kind': 'callable',
+                                                               'name': 'fitness_source_options'}}
+FREE_NAMES[UPDATE_PLOT_CB].update({'select_feas_maps': {'ast': 'ff4eafead63993b51f00625a835adb4e6244b5e33e2e10966878c6f5e75e1edf',
+                                                        'kind': 'callable',
+                                                        'name': 'select_feas_maps'},
+                                   'select_fitness_values': {'ast': '96df04351f23e9f77feb58739743ee2927d14728da0b9b88ffcf0f0769a4b059',
+                                                             'kind': 'callable',
+                                                             'name': 'select_fitness_values'}})
+FREE_NAMES['LON_data.data'].update({'NOISY_FEAS_COLUMNS': {'canon': {'tuple': ['noisy_feasibility',
+                                                                               'noisy_neighbour_feasibility',
+                                                                               'edge_noisy_feasibility']},
+                                                           'kind': 'value'},
+                                    'noisy_feas_maps': {'ast': '6b948bb3294a1844bcf05d33c82aa92da06e1cde2d9837725fa61042ae0b2708',
+                                                        'kind': 'callable',
+                                                        'name': 'noisy_feas_maps'},
+                                    'noisy_value_fitness': {'ast': 'aa1e6806df44d551a3ee6be9cf8f554166ded578a73c7fa64b629df5d6613ea0',
+                                                            'kind': 'callable',
+                                                            'name': 'noisy_value_fitness'}})
+HTTP[NOISY_FEAS_SOURCE_CB] = {'digest': '3dacf5b83bed2f6c5760abf23616eb6956236b3198ff21412d30803c8fef436e',
+                              'length': 333,
+                              'props': ['LON-feas-source.options', 'LON-feas-source.value',
+                                        'LON-fitness-source.options', 'LON-fitness-source.value'],
+                              'status': 200,
+                              'traces': {}}
+
 STATEMENT_DESTINATIONS = {'app/app.py': {'assign|app': 'mlflow_app/app.py',
                 'assign|app.layout': 'mlflow_app/app.py',
                 'main|': 'mlflow_app/app.py'},
@@ -4076,6 +4158,11 @@ ALLOWED_CHANGES = {
     # value is pinned in TABLES["constants"]).
     ("dataio/column_config.py", "assign|DISPLAY2_DROP_COLUMNS"): "the Work Group 5 summary scalars and mo_record are dropped",
     ("dataio/column_config.py", "assign|LIST_COLUMNS"): "mo_record is never a table column (defence in depth)",
+    # Noisy CoLON, Stage 3 (deliberate amendment, 2026-12-07): the nine list/dict columns of NoisyBinaryCoLON
+    # rows join LON_HIDDEN_COLUMNS (its value is pinned in TABLES["constants"]).
+    ("dataio/column_config.py", "assign|LON_HIDDEN_COLUMNS"): "NoisyBinaryCoLON list/dict columns are hidden",
+    # Noisy CoLON, Stage 4 (deliberate amendment): the LON store also carries the stored noisy feasibility maps.
+    ("dashboard/Dashboard.py", "cb|LON_data.data"): "adds the stored noisy feasibility maps when every row has them",
     # MO recording plan v6, Work Group 6 (deliberate amendment): the STN store carries row ids, not rows'
     # mo_record, and the multi-objective plot data is built server-side from each record (mo_frames).
     ("dashboard/Dashboard.py", "cb|STN_data.data"): "returns records without mo_record, with their _row id",

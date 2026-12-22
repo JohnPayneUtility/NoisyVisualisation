@@ -1277,7 +1277,7 @@ def create_lon_options_section():
                 options=[
                     {'label': 'Basic', 'value': 'basic'},
                     {'label': 'By fitness (range)', 'value': 'fitness'},
-                    {'label': 'By feasibility (0/1)', 'value': 'feasible'},
+                    {'label': 'Node feasibility', 'value': 'feasible'},
                     {'label': 'By neighbour feasibility proportion', 'value': 'neigh'},
                 ],
                 value='fitness',
@@ -1290,6 +1290,50 @@ def create_lon_options_section():
                 value=[],
                 labelStyle={'display': 'inline-block', 'marginTop': '6px'}
             ),
+            # True: binary node / edge-target feasibility. Noisy (NoisyBinaryCoLON results only, enabled by
+            # toggle_lon_feas_source): observed proportions, coloured continuously.
+            html.Div([
+                html.Label("Feasibility source: ", style={'display': 'inline-block', 'verticalAlign': 'middle', 'marginRight': '6px'}),
+                dcc.Dropdown(
+                    id='LON-feas-source',
+                    options=[
+                        {'label': 'True', 'value': 'true'},
+                        {'label': 'Noisy', 'value': 'noisy', 'disabled': True},
+                    ],
+                    value='true',
+                    clearable=False,
+                    style={'width': '200px', 'display': 'inline-block', 'verticalAlign': 'middle'}
+                ),
+            ], style={'marginTop': '6px'}),
+            # Fitness the LON plots use: the stored mean penalised noisy fitness (fitness_values), or the mean noisy
+            # value (NoisyBinaryCoLON results only, e.g. for Deb-mode CoLONs; enabled by toggle_lon_source_options)
+            html.Div([
+                html.Label("Fitness source: ", style={'display': 'inline-block', 'verticalAlign': 'middle', 'marginRight': '6px'}),
+                dcc.Dropdown(
+                    id='LON-fitness-source',
+                    options=[
+                        {'label': 'Mean noisy penalised fitness', 'value': 'penalised'},
+                        {'label': 'Mean noisy value', 'value': 'value', 'disabled': True},
+                    ],
+                    value='penalised',
+                    clearable=False,
+                    style={'width': '260px', 'display': 'inline-block', 'verticalAlign': 'middle'}
+                ),
+            ], style={'marginTop': '6px'}),
+            # Bounds of continuous feasibility colouring (neighbourhood, noisy node and noisy edge feasibility)
+            html.Div([
+                html.Label("Feasibility colour scale: ", style={'display': 'inline-block', 'verticalAlign': 'middle', 'marginRight': '6px'}),
+                dcc.Dropdown(
+                    id='LON-feas-scale',
+                    options=[
+                        {'label': 'Normalised colour scale', 'value': 'normalised'},
+                        {'label': 'Fixed colour scale', 'value': 'fixed'},
+                    ],
+                    value='normalised',
+                    clearable=False,
+                    style={'width': '200px', 'display': 'inline-block', 'verticalAlign': 'middle'}
+                ),
+            ], style={'marginTop': '6px'}),
             html.Div([
                 html.Label("LMDS multiplier: ", style={'display': 'inline-block', 'verticalAlign': 'middle', 'marginRight': '6px'}),
                 dcc.Input(

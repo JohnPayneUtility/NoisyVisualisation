@@ -311,3 +311,113 @@ def _get_noise_param_label(fit_func):
 def _get_problem_goal(opt_goal):
     """Return the problem_goal ('maximise' or 'minimise') from the opt_goal store."""
     return opt_goal or 'maximise'
+
+
+# ==============================================================================
+# LON Feasibility Source (true / noisy)
+# ==============================================================================
+
+# Stored NoisyBinaryCoLON columns behind the noisy feasibility source (aggregated by the runner; read, never
+# recalculated here).
+NOISY_FEAS_COLUMNS = ("noisy_feasibility", "noisy_neighbour_feasibility", "edge_noisy_feasibility")
+
+
+def _opt_key(opt):
+    """The LON_data store's genotype key: '1,0,1'."""
+    return ",".join(str(int(x)) for x in opt)
+
+
+def noisy_feas_maps(rows):
+    """String-keyed noisy feasibility lookups read from the stored columns, or None when unavailable.
+
+    Every row must carry list-valued noisy_feasibility and noisy_neighbour_feasibility aligned with its
+    local_optima, and a dict-valued edge_noisy_feasibility keyed like its edges; otherwise None (missing
+    noisy data is never filled with zero). Like the existing maps, a genotype or edge seen in several rows
+    keeps its first value.
+    """
+    from ..viz.graph.lon import edge_key
+
+    if not rows:
+        return None
+    opt_map, neigh_map, edge_map = {}, {}, {}
+    for row in rows:
+        optima = row.get("local_optima")
+        node_feas = row.get("noisy_feasibility")
+        neigh_feas = row.get("noisy_neighbour_feasibility")
+        edge_feas = row.get("edge_noisy_feasibility")
+        if not (isinstance(optima, list) and isinstance(node_feas, list) and isinstance(neigh_feas, list)
+                and isinstance(edge_feas, dict) and len(node_feas) == len(optima) == len(neigh_feas)):
+            return None
+        for opt, p_node, p_neigh in zip(optima, node_feas, neigh_feas):
+            key = _opt_key(opt)
+            opt_map.setdefault(key, float(p_node))
+            neigh_map.setdefault(key, float(p_neigh))
+        for (source, target), p_edge in edge_feas.items():
+            edge_map.setdefault(edge_key(source, target), float(p_edge))
+    return {"noisy_opt_feas_map": opt_map, "noisy_neigh_feas_map": neigh_map, "noisy_edge_feas_map": edge_map}
+
+
+def feas_source_options(lon_data, current):
+    """(options, value) of the LON-feas-source dropdown: Noisy only when the LON_data store carries noisy maps."""
+    available = isinstance(lon_data, dict) and "noisy_opt_feas_map" in lon_data
+    options = [{"label": "True", "value": "true"},
+               {"label": "Noisy", "value": "noisy", "disabled": not available}]
+    value = current if (available and current in ("true", "noisy")) else "true"
+    return options, value
+
+
+def select_feas_maps(lon_data, feas_source):
+    """(effective_source, opt_feas_map, neigh_feas_map, edge_feas_map) for the LON plot.
+
+    'noisy' with noisy maps in the store -> the stored noisy maps (edge map per edge_key). Otherwise the existing
+    true maps, with edge_feas_map None so edges keep the target-node feasibility colouring.
+    """
+    if not isinstance(lon_data, dict):
+        return "true", {}, {}, None
+    if feas_source == "noisy" and "noisy_opt_feas_map" in lon_data:
+        return ("noisy", lon_data.get("noisy_opt_feas_map") or {}, lon_data.get("noisy_neigh_feas_map") or {},
+                lon_data.get("noisy_edge_feas_map") or {})
+    return "true", lon_data.get("opt_feas_map", {}) or {}, lon_data.get("neigh_feas_map", {}) or {}, None
+
+
+# ==============================================================================
+# LON Fitness Source (mean noisy penalised fitness / mean noisy value)
+# ==============================================================================
+
+def noisy_value_fitness(rows):
+    """The rows' stored mean_noisy_value lists, concatenated in row order like update_lon_data's fitness_values.
+
+    None unless every row carries a mean_noisy_value list aligned with its local_optima (never zero-filled).
+    """
+    if not rows:
+        return None
+    values = []
+    for row in rows:
+        optima = row.get("local_optima")
+        means = row.get("mean_noisy_value")
+        if not (isinstance(optima, list) and isinstance(means, list) and len(means) == len(optima)):
+            return None
+        values.extend(float(v) for v in means)
+    return values
+
+
+def fitness_source_options(lon_data, current):
+    """(options, value) of the LON-fitness-source dropdown: 'Mean noisy value' only when the store carries it."""
+    available = isinstance(lon_data, dict) and "noisy_value_fitness_values" in lon_data
+    options = [{"label": "Mean noisy penalised fitness", "value": "penalised"},
+               {"label": "Mean noisy value", "value": "value", "disabled": not available}]
+    value = current if (available and current in ("penalised", "value")) else "penalised"
+    return options, value
+
+
+def select_fitness_values(lon_data, fitness_source):
+    """(effective_source, lon_data) for the LON plot.
+
+    'value' with the stored list -> a shallow copy of the store whose fitness_values are the mean noisy values
+    (aligned with local_optima); otherwise the store itself, unchanged ('penalised': the stored fitness_values).
+    """
+    if fitness_source == "value" and isinstance(lon_data, dict) and "noisy_value_fitness_values" in lon_data:
+        selected = dict(lon_data)
+        selected["fitness_values"] = lon_data["noisy_value_fitness_values"]
+        return "value", selected
+    return "penalised", lon_data

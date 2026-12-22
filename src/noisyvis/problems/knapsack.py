@@ -110,7 +110,7 @@ def eval_noisy_kp_v1(individual, items_dict, capacity, noise_intensity=0, penalt
 
     return (noisy_fitness,)
 
-def eval_noisy_kp_v1_penalty(individual, items_dict, capacity, noise_intensity=0, penalty=10):
+def eval_noisy_kp_v1_penalty(individual, items_dict, capacity, noise_intensity=0, penalty=10, return_violation=False):
     """
     Calculates fitness for knapsack problem with posterior noise.
 
@@ -118,6 +118,9 @@ def eval_noisy_kp_v1_penalty(individual, items_dict, capacity, noise_intensity=0
     If a logger is active, the evaluation is recorded.
     Note: For posterior noise, original and noisy individual are the same,
     but true_fitness and noisy_fitness differ.
+
+    return_violation=True returns ((noisy_fitness,), noisy_value, weight - capacity) from the same
+    evaluation; the weight is noise-free here, so the violation is the true violation.
     """
     n_items = len(individual)
     weight = sum(items_dict[i][1] * individual[i] for i in range(n_items))
@@ -143,6 +146,9 @@ def eval_noisy_kp_v1_penalty(individual, items_dict, capacity, noise_intensity=0
     logger = get_active_logger()
     if logger is not None:
         logger.log_noisy_eval(individual, individual, true_fitness, noisy_fitness)
+
+    if return_violation:
+        return (noisy_fitness,), noisy_value, weight - capacity
 
     return (noisy_fitness,)
 
@@ -188,7 +194,7 @@ def eval_noisy_kp_v2(individual, items_dict, capacity, noise_intensity=0, penalt
 
     return (noisy_fitness,)
 
-def eval_noisy_kp_v2_penalty(individual, items_dict, capacity, noise_intensity=0, penalty=10):
+def eval_noisy_kp_v2_penalty(individual, items_dict, capacity, noise_intensity=0, penalty=10, return_violation=False):
     """
     Calculates fitness for knapsack problem with posterior noise.
 
@@ -196,6 +202,9 @@ def eval_noisy_kp_v2_penalty(individual, items_dict, capacity, noise_intensity=0
     If a logger is active, the evaluation is recorded.
     Note: For posterior noise, original and noisy individual are the same,
     but true_fitness and noisy_fitness differ.
+
+    return_violation=True returns ((noisy_fitness,), noisy_value, noisy_weight - capacity) from the same
+    evaluation: the violation uses the noisy weight that the penalty used.
     """
     n_items = len(individual)
     weight = sum(items_dict[i][1] * individual[i] for i in range(n_items))
@@ -223,6 +232,9 @@ def eval_noisy_kp_v2_penalty(individual, items_dict, capacity, noise_intensity=0
     logger = get_active_logger()
     if logger is not None:
         logger.log_noisy_eval(individual, individual, true_fitness, noisy_fitness)
+
+    if return_violation:
+        return (noisy_fitness,), noisy_value, noisy_weight - capacity
 
     return (noisy_fitness,)
 
@@ -404,7 +416,7 @@ def eval_noisy_kp_pq_prior_bitwise(individual, items_dict, capacity, noise_inten
 
     return (noisy_fitness,)
 
-def eval_noisy_kp_1q_prior_bitwise(individual, items_dict, capacity, noise_intensity=0, penalty=10):
+def eval_noisy_kp_1q_prior_bitwise(individual, items_dict, capacity, noise_intensity=0, penalty=10, return_violation=False):
     """
     Calculates fitness for knapsack problem with prior noise.
 
@@ -415,6 +427,9 @@ def eval_noisy_kp_1q_prior_bitwise(individual, items_dict, capacity, noise_inten
 
     p = noise_probability / n_items: probability that noise is applied at all.
     q = noise_intensity / n_items: probability of flipping each bit, given noise is applied.
+
+    return_violation=True returns ((noisy_fitness,), noisy_value, noisy_weight - capacity), where the
+    value and the weight both belong to the same perturbed individual.
     """
     n_items = len(individual)
     q = noise_intensity / n_items    # per-bit flip probability
@@ -445,5 +460,8 @@ def eval_noisy_kp_1q_prior_bitwise(individual, items_dict, capacity, noise_inten
     logger = get_active_logger()
     if logger is not None:
         logger.log_noisy_eval(individual, noisy_individual, true_fitness, noisy_fitness)
+
+    if return_violation:
+        return (noisy_fitness,), noisy_value, noisy_weight - capacity
 
     return (noisy_fitness,)
